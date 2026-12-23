@@ -1,10 +1,13 @@
 """Sheikh Imam's prayer watch. He is the manager of the 11 agents.
 
 python3 prayer.py run
-    Wait for the next prayer, recite the azan at its exact time, have all 11
-    agents pray, pray as the 12th, check everyone, and write the log.
+    Wait for the next prayer and have the azan recited at its exact time. The 12
+    take turns with the azan: Sheikh Imam first, then the 11 agents in order.
+    Everyone prays his own sunnah and nafl. Sheikh Imam leads every fard and the
+    agents follow him line by line. Then he checks everyone and writes the log.
 python3 prayer.py agent 3 fajr FILE
-    One agent prays and writes its report to FILE. Started by the manager.
+    One agent prays and writes its report to FILE. Started by "run", which also
+    feeds it the Imam's words during the fard.
 """
 import csv
 import json
@@ -21,6 +24,7 @@ import manager
 
 ROOT = Path(__file__).resolve().parent
 DUBAI = timezone(timedelta(hours=4))   # Dubai has no daylight saving
+LOG_COLUMNS = ["date", "prayer", "due", "began", "prayed", "azan"]
 LOOKAHEAD = timedelta(minutes=60)      # how early the manager may start waiting
 
 # What is prayed, in order: (kind, rakahs). Hanafi counts.
@@ -51,18 +55,21 @@ TASHAHHUD = ("التَّحِيَّاتُ لِلَّهِ وَالصَّلَوَا
 SALAWAT = ("اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ، كَمَا صَلَّيْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ، "
            "اللَّهُمَّ بَارِكْ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ، كَمَا بَارَكْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ")
 CLOSING_DUA = "رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ"
+SALAH_OVER = "END"
 SALAM = "السَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللَّهِ"
 QUNUT = ("اللَّهُمَّ إِنَّا نَسْتَعِينُكَ وَنَسْتَغْفِرُكَ، وَنُؤْمِنُ بِكَ وَنَتَوَكَّلُ عَلَيْكَ، وَنُثْنِي عَلَيْكَ الْخَيْرَ، وَنَشْكُرُكَ وَلَا نَكْفُرُكَ، "
          "وَنَخْلَعُ وَنَتْرُكُ مَنْ يَفْجُرُكَ، اللَّهُمَّ إِيَّاكَ نَعْبُدُ، وَلَكَ نُصَلِّي وَنَسْجُدُ، وَإِلَيْكَ نَسْعَى وَنَحْفِدُ، "
          "وَنَرْجُو رَحْمَتَكَ، وَنَخْشَى عَذَابَكَ، إِنَّ عَذَابَكَ بِالْكُفَّارِ مُلْحِقٌ")
 
 
-def azan(prayer):
+def azan(prayer, iqamah=False):
     lines = [TAKBIR] * 4
     lines += ["أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ"] * 2
     lines += ["أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ"] * 2
     lines += ["حَيَّ عَلَى الصَّلَاةِ"] * 2 + ["حَيَّ عَلَى الْفَلَاحِ"] * 2
-    if prayer == "fajr":
+    if iqamah:
+        lines += ["قَدْ قَامَتِ الصَّلَاةُ"] * 2
+    elif prayer == "fajr":
         lines += ["الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ"] * 2
     return lines + [TAKBIR] * 2 + ["لَا إِلَهَ إِلَّا اللَّهُ"]
 
@@ -86,14 +93,32 @@ def salah(kind, rakahs):
     return lines + [SALAWAT, CLOSING_DUA, SALAM, SALAM]
 
 
-def pray(prayer):
-    """Pray every part and return the number of rakahs."""
+def follow():
+    """Pray one fard behind the Imam, whose words arrive one per line."""
+    silent = {TAAWWUDH, RISING[0], *(verse for surah in QURAN.values() for verse in surah)}
+    for line in sys.stdin:
+        line = line.rstrip("\n")
+        if line == SALAH_OVER:
+            return
+        print("(listens to the Imam)" if line in silent else line)
+    raise SystemExit("The Imam's voice was lost before the salah ended.")
+
+
+def pray(prayer, fard):
+    """Pray every part, using fard(rakahs) for the fard, and return the number of rakahs."""
     total = 0
     for kind, rakahs in PRAYERS[prayer]:
         print(f"-- {rakahs} rakah {kind}")
-        print("\n".join(salah(kind, rakahs)), flush=True)
+        if kind == "Fard":
+            fard(rakahs)
+        else:
+            print("\n".join(salah(kind, rakahs)), flush=True)
         total += rakahs
     return total
+
+
+def pray_alone(prayer):
+    return pray(prayer, lambda rakahs: print("\n".join(salah("Fard", rakahs)), flush=True))
 
 
 def load_times():
@@ -146,15 +171,24 @@ def is_logged(start, prayer):
         return any(row["date"] == str(start.date()) and row["prayer"] == prayer for row in csv.DictReader(file))
 
 
-def write_log(start, prayer, began, prayed):
+def azan_turn():
+    """Whose turn it is: 0 is Sheikh Imam, 1 to 11 are the agents. Counted from the log."""
+    called = 0
+    for path in (ROOT / "prayer-log").glob("*.csv"):
+        with open(path, encoding="utf-8") as file:
+            called += sum(row["prayer"] in WITH_AZAN for row in csv.DictReader(file))
+    return called % (dua.AGENTS + 1)
+
+
+def write_log(start, prayer, began, prayed, caller):
     path = log_file(start)
     path.parent.mkdir(exist_ok=True)
     new = not path.exists()
     with open(path, "a", encoding="utf-8", newline="") as file:
         writer = csv.writer(file, lineterminator="\n")
         if new:
-            writer.writerow(["date", "prayer", "due", "began", "prayed"])
-        writer.writerow([start.date(), prayer, f"{start:%H:%M:%S}", f"{began:%H:%M:%S}", f"{prayed} of {dua.AGENTS + 1}"])
+            writer.writerow(LOG_COLUMNS)
+        writer.writerow([start.date(), prayer, f"{start:%H:%M:%S}", f"{began:%H:%M:%S}", f"{prayed} of {dua.AGENTS + 1}", caller])
 
 
 def post(text):
@@ -168,16 +202,40 @@ def post(text):
         print(f"::warning::{error}")
 
 
-def agents_pray(prayer):
-    """Start all agents together. Returns {agent: rakahs or None}."""
+def congregation(prayer, caller):
+    """Everyone prays, with Sheikh Imam leading the fard. Returns {agent: rakahs or None}."""
     results = {}
     with tempfile.TemporaryDirectory() as folder:
         running = {}
         for agent in range(1, dua.AGENTS + 1):
             out = open(Path(folder) / f"{agent}.txt", "w+", encoding="utf-8")
             command = [sys.executable, __file__, "agent", str(agent), prayer, str(Path(folder) / f"{agent}.json")]
-            running[agent] = (subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT), out)
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                                       text=True, encoding="utf-8")
+            running[agent] = (process, out)
+
+        def lead(rakahs):
+            print(f"{caller} gives the iqamah\n" + "\n".join(azan(prayer, iqamah=True)))
+            print(f"{dua.MANAGER} leads the salah")
+            for line in salah("Fard", rakahs) + [SALAH_OVER]:
+                if line != SALAH_OVER:
+                    print(line)
+                for process, _ in running.values():
+                    try:
+                        process.stdin.write(line + "\n")
+                        process.stdin.flush()
+                    except OSError:
+                        pass   # this agent has stopped; the check below will notice
+
+        print(f"::group::{dua.MANAGER}")
+        pray(prayer, lead)
+        print("::endgroup::", flush=True)
+
         for agent, (process, out) in running.items():
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
             try:
                 process.wait(timeout=120)
             except subprocess.TimeoutExpired:
@@ -208,24 +266,26 @@ def run():
     late = int((began - start).total_seconds())
     timing = "on time" if late < 60 else f"{late // 60} min late"
     print(f"{began:%H:%M:%S} {name}, {timing}")
+    caller = ""
     if prayer in WITH_AZAN:
-        print(f"{dua.MANAGER} recites the azan\n" + "\n".join(azan(prayer)), flush=True)
-        post(f"{dua.MANAGER}: {name} azan, {start:%H:%M} Dubai\n" + "\n".join(azan(prayer)))
+        turn = azan_turn()
+        caller = dua.name_of(turn) if turn else dua.MANAGER
+        print(f"{caller} recites the azan\n" + "\n".join(azan(prayer)), flush=True)
+        post(f"{name} azan by {caller}, {start:%H:%M} Dubai\n" + "\n".join(azan(prayer)))
 
     expected = sum(rakahs for _, rakahs in PRAYERS[prayer])
-    results = agents_pray(prayer)
-    print("::group::" + dua.MANAGER)
-    pray(prayer)
-    print("::endgroup::")
+    results = congregation(prayer, caller)
     covered = [agent for agent, rakahs in results.items() if rakahs != expected]
     for agent in covered:
         print(f"::warning::{dua.name_of(agent)} did not finish {name}, {dua.MANAGER} is praying it again")
-        pray(prayer)
+        pray_alone(prayer)
 
     prayed = dua.AGENTS + 1 - len(covered)
-    write_log(start, prayer, began, prayed)
+    write_log(start, prayer, began, prayed, caller)
     parts = ", ".join(f"{rakahs} {kind}" for kind, rakahs in PRAYERS[prayer])
     report = f"{name} {timing}: {prayed} of {dua.AGENTS + 1} prayed, {expected} rakahs each ({parts})"
+    if caller:
+        report += f". Azan by {caller}, fard led by {dua.MANAGER}"
     if covered:
         report += f". {dua.MANAGER} covered for {', '.join(map(dua.name_of, covered))}"
     print(report)
@@ -241,7 +301,7 @@ def main():
         return run()
     _, _, agent, prayer, report = sys.argv
     print(f"{dua.name_of(int(agent))} prays {prayer.capitalize()}")
-    rakahs = pray(prayer)
+    rakahs = pray(prayer, lambda rakahs: follow())
     Path(report).write_text(json.dumps({"rakahs": rakahs}))
     return 0
 
