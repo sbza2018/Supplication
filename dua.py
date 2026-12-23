@@ -13,7 +13,7 @@ from pathlib import Path
 
 # ---------------- SETTINGS ----------------
 # This repo is public, so the Telegram details come from GitHub Secrets, never from this file.
-# Without them the chant only appears in the GitHub log.
+# Without them the Dua only appears in the GitHub log.
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 REPEAT = 1                # how many times each line is recited per round
@@ -84,21 +84,21 @@ def send(text):
 def main():
     lines = load_lines()
     if not lines:
-        print("lines.txt has no supplications yet. Nothing to chant.")
+        print("lines.txt has no supplications yet. No Dua to recite.")
         return 0
 
     if bool(TELEGRAM_BOT_TOKEN) != bool(TELEGRAM_CHAT_ID):
         print("Fill in both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or neither.")
         return 1
 
-    chant = [line for line in lines for _ in range(REPEAT)]
+    dua = [line for line in lines for _ in range(REPEAT)]
     print(f"Round {os.environ.get('GITHUB_RUN_NUMBER', 'test')}")
-    for line in chant:
+    for line in dua:
         print(line)
 
     if TELEGRAM_BOT_TOKEN:
         try:
-            for message in split_messages(chant):
+            for message in split_messages(dua):
                 send(message)
                 time.sleep(1)
         except RuntimeError as error:

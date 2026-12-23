@@ -1,4 +1,4 @@
-name: Chant
+name: Dua
 
 on:
   schedule:
@@ -9,16 +9,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: chant
+  group: dua
   cancel-in-progress: false
 
 jobs:
-  chant:
+  dua:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: python3 chant.py
+      - run: python3 dua.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
