@@ -1,6 +1,6 @@
 """One Dua agent. Usage: python3 dua.py 3
 
-Agent 3 recites agents/agent_03.txt. If that file has no Dua in it, the agent
+Agent 3 recites the file in agents/ that starts with 03. If that file has no Dua in it, the agent
 recites the shared lines.txt instead. It then writes a report for the manager.
 """
 import json
@@ -8,7 +8,22 @@ import sys
 from pathlib import Path
 
 # ---------------- SETTINGS ----------------
-AGENTS = 11   # if you change this, also change the agent list in .github/workflows/dua.yml
+MANAGER = "Sheikh Imam"
+# If you change this list, also change .github/workflows/dua.yml and the file names in agents/
+NAMES = [
+    "Abdallah Zaher",
+    "Abdallah Yusuf",
+    "Abdallah Ibrahim",
+    "Abdallah Musa",
+    "Abdallah Umar",
+    "Abdallah Ali",
+    "Abdallah Hamza",
+    "Abdallah Bilal",
+    "Abdallah Khalid",
+    "Abdallah Idris",
+    "Abdallah Salman",
+]
+AGENTS = len(NAMES)
 REPEAT = 1    # how many times each Dua is recited per round
 # ------------------------------------------
 
@@ -24,8 +39,13 @@ def read_lines(path):
     return [row for row in rows if row and not row.startswith("#")]
 
 
+def name_of(agent):
+    return NAMES[agent - 1]
+
+
 def lines_for(agent):
-    return read_lines(ROOT / "agents" / f"agent_{agent:02d}.txt") or read_lines(ROOT / "lines.txt")
+    own = ROOT / "agents" / f"{agent:02d}_{name_of(agent).replace(' ', '_')}.txt"
+    return read_lines(own) or read_lines(ROOT / "lines.txt")
 
 
 def recite(agent):
@@ -43,7 +63,7 @@ def main():
     if not 1 <= agent <= AGENTS:
         print(f"Agent number must be 1 to {AGENTS}.")
         return 1
-    print(f"Agent {agent}")
+    print(name_of(agent))
     count = recite(agent)
     if not count:
         print("No Dua added yet.")

@@ -14,14 +14,25 @@ concurrency:
 
 jobs:
   agent:
-    name: Agent ${{ matrix.agent }}
+    name: Abdallah ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true   # the manager covers for an agent that fails
     strategy:
       fail-fast: false
       matrix:
-        agent: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        include:
+          - {agent: 1, name: Zaher}
+          - {agent: 2, name: Yusuf}
+          - {agent: 3, name: Ibrahim}
+          - {agent: 4, name: Musa}
+          - {agent: 5, name: Umar}
+          - {agent: 6, name: Ali}
+          - {agent: 7, name: Hamza}
+          - {agent: 8, name: Bilal}
+          - {agent: 9, name: Khalid}
+          - {agent: 10, name: Idris}
+          - {agent: 11, name: Salman}
     steps:
       - uses: actions/checkout@v7
       - run: python3 dua.py ${{ matrix.agent }}
@@ -33,7 +44,7 @@ jobs:
           overwrite: true
 
   manager:
-    name: Manager
+    name: Sheikh Imam
     needs: agent
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

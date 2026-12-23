@@ -1,0 +1,1 @@
+# Dua for Abdallah Salman, one per line. If left empty, he recites lines.txt instead.

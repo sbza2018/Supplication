@@ -1,0 +1,42 @@
+name: Prayer
+
+# GitHub often starts scheduled runs late, so a run begins up to an hour early,
+# waits, and starts at the exact time. Extra runs find nothing to do and stop.
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to save the prayer log
+
+concurrency:
+  group: prayer
+  cancel-in-progress: false
+
+jobs:
+  prayer:
+    name: Sheikh Imam and the 11 Abdallahs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main   # the newest log, not the one from when this run was queued
+      - run: python3 -u prayer.py run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Save the prayer log
+        run: |
+          [ -d prayer-log ] || exit 0
+          git add prayer-log
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Prayer log"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

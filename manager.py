@@ -1,4 +1,4 @@
-"""The manager. Runs after the agents and checks every one of them.
+"""Sheikh Imam, the manager. Runs after the agents and checks every one of them.
 
 If an agent failed or fell short, the manager recites that agent's Dua itself.
 It then writes a summary and, if Telegram is set up, posts the round there.
@@ -87,8 +87,8 @@ def check(agent):
         return ("completed" if expected else "waiting for Dua"), done
     if not expected:
         return "did not report", 0
-    print(f"Agent {agent} fell short, manager is reciting for it")
-    return "covered by manager", dua.recite(agent)
+    print(f"{dua.name_of(agent)} fell short, {dua.MANAGER} is reciting for him")
+    return f"covered by {dua.MANAGER}", dua.recite(agent)
 
 
 def main():
@@ -99,7 +99,7 @@ def main():
     headline = f"Round {round_number}: {completed} of {dua.AGENTS} agents completed, {total} recitations"
 
     table = [f"### {headline}", "", "| Agent | Status | Recitations |", "|---|---|---|"]
-    table += [f"| {agent} | {status} | {count} |" for agent, (status, count) in results.items()]
+    table += [f"| {dua.name_of(agent)} | {status} | {count} |" for agent, (status, count) in results.items()]
     print("\n".join(table))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -113,8 +113,8 @@ def main():
     if TELEGRAM_BOT_TOKEN and total:
         # Agents may share the same Dua, so each one is posted once per round.
         unique = list(dict.fromkeys(line for agent in results for line in dua.lines_for(agent)))
-        covered = [str(a) for a, (status, _) in results.items() if status == "covered by manager"]
-        note = f"\nManager covered for agent {', '.join(covered)}" if covered else ""
+        covered = [dua.name_of(a) for a, (status, _) in results.items() if status == f"covered by {dua.MANAGER}"]
+        note = f"\n{dua.MANAGER} covered for {', '.join(covered)}" if covered else ""
         try:
             for message in split_messages(unique + [headline + note]):
                 send(message)
