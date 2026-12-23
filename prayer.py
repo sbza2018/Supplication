@@ -3,8 +3,8 @@
 python3 prayer.py run
     Wait for the next prayer and have the azan recited at its exact time. The 12
     take turns with the azan: Sheikh Imam first, then the 11 agents in order.
-    Everyone prays his own sunnah and nafl. Sheikh Imam leads every fard and the
-    agents follow him line by line. Then he checks everyone and writes the log.
+    Everyone prays his own sunnah and nafl. Sheikh Imam leads every fard, Taraweeh
+    and the Witr of Ramadan, and the agents follow him line by line. Then he checks everyone and writes the log.
 python3 prayer.py agent 3 fajr FILE
     One agent prays and writes its report to FILE. Started by "run", which also
     feeds it the Imam's words during the fard.
@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
 from pathlib import Path
 
 import dua
@@ -43,10 +44,23 @@ PRAYERS = {
     "maghrib": [("Fard", 3, USUAL), ("Sunnah", 2, ["109", "112"]), ("Nafl", 2, USUAL)],
     "isha": [("Sunnah", 4, USUAL), ("Fard", 4, USUAL), ("Sunnah", 2, USUAL), ("Nafl", 2, USUAL)],
 }
+# In Ramadan the Imam also leads 20 rakahs of Taraweeh and the Witr after Isha, so Tahajjud
+# has no Witr on those nights: there are not two Witrs in one night (Tirmidhi 470).
+RAMADAN_TAHAJJUD = PRAYERS["tahajjud"][:4]
+TARAWEEH = 20
+LED = ("Fard", "Taraweeh", "Witr in congregation")   # everything else is prayed individually
 ON_FRIDAY = {"fajr": "friday fajr", "dhuhr": "jumuah"}
 WITH_AZAN = ("fajr", "dhuhr", "asr", "maghrib", "isha")
 
 QURAN = json.loads((ROOT / "quran.json").read_text(encoding="utf-8"))
+VERSES = [(surah, number) for surah, verses in QURAN.items() for number in range(1, len(verses) + 1)]
+PROSTRATIONS = {("7", 206), ("13", 15), ("16", 50), ("17", 109), ("19", 58), ("22", 18), ("25", 60),
+                ("27", 26), ("32", 15), ("38", 24), ("41", 38), ("53", 62), ("84", 21), ("96", 19)}
+
+
+def verse(surah, number):
+    return QURAN[str(surah)][number - 1]
+
 
 TAKBIR = "اللَّهُ أَكْبَرُ"
 THANA = "سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ، وَتَبَارَكَ اسْمُكَ، وَتَعَالَى جَدُّكَ، وَلَا إِلَهَ غَيْرُكَ"
@@ -76,15 +90,61 @@ ADHKAR = (
     + ["اللَّهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ، تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ"]
     + ["سُبْحَانَ اللَّهِ"] * 33 + ["الْحَمْدُ لِلَّهِ"] * 33 + [TAKBIR] * 33
     + ["لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ"]
-    + QURAN["2:255"]
+    + [verse(2, 255)] + QURAN["112"] + QURAN["113"] + QURAN["114"]
 )
 PRAISE = ("إِنَّ الْحَمْدَ لِلَّهِ، نَحْمَدُهُ وَنَسْتَعِينُهُ وَنَسْتَغْفِرُهُ، وَنَعُوذُ بِاللَّهِ مِنْ شُرُورِ أَنْفُسِنَا وَمِنْ سَيِّئَاتِ أَعْمَالِنَا، "
           "مَنْ يَهْدِهِ اللَّهُ فَلَا مُضِلَّ لَهُ، وَمَنْ يُضْلِلْ فَلَا هَادِيَ لَهُ، وَأَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، "
           "وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ")
-KHUTBAH = (
-    [PRAISE] + QURAN["3:102"] + QURAN["4:1"] + QURAN["33:70"] + QURAN["33:71"]
-    + ["(the Imam sits briefly, then stands for the second khutbah)", PRAISE, SALAWAT] + QURAN["16:90"] + [CLOSING_DUA]
-)
+# One passage each Friday, in turn: (surah, first verse, last verse)
+KHUTBAH_PASSAGES = [
+    (103, 1, 3), (49, 10, 13), (31, 13, 19), (2, 261, 263), (17, 23, 27), (39, 53, 55), (23, 1, 11),
+    (3, 133, 136), (25, 63, 76), (59, 18, 24), (62, 9, 11), (2, 153, 157),
+]
+
+
+def khutbah(day):
+    surah, first, last = KHUTBAH_PASSAGES[day.toordinal() // 7 % len(KHUTBAH_PASSAGES)]
+    return (
+        [PRAISE, verse(3, 102), verse(4, 1), verse(33, 70), verse(33, 71)]
+        + [verse(surah, number) for number in range(first, last + 1)]
+        + ["(the Imam sits briefly, then stands for the second khutbah)", PRAISE, SALAWAT, verse(16, 90), CLOSING_DUA]
+    )
+
+
+def morning_or_evening(prayer):
+    """The adhkar of the morning, said after Fajr, or of the evening, said after Asr."""
+    morning = "fajr" in prayer
+    lines = (QURAN["112"] + QURAN["113"] + QURAN["114"]) * 3
+    if morning:
+        lines += ["أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ",
+                  "اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ النُّشُورُ"]
+    else:
+        lines += ["أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ",
+                  "اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ الْمَصِيرُ"]
+    lines += ["اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلَّا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، "
+              "أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ لَكَ بِذَنْبِي، فَاغْفِرْ لِي، فَإِنَّهُ لَا يَغْفِرُ الذُّنُوبَ إِلَّا أَنْتَ"]
+    lines += ["بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ، وَهُوَ السَّمِيعُ الْعَلِيمُ"] * 3
+    if morning:
+        lines += ["سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، عَدَدَ خَلْقِهِ، وَرِضَا نَفْسِهِ، وَزِنَةَ عَرْشِهِ، وَمِدَادَ كَلِمَاتِهِ"] * 3
+    else:
+        lines += ["أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ"] * 3
+    return lines + ["سُبْحَانَ اللَّهِ وَبِحَمْدِهِ"] * 100
+
+
+def parts_of(form):
+    """The (kind, rakahs, surahs) of a prayer. Ramadan forms: "ramadan tahajjud", "ramadan isha 5 30"."""
+    if form == "ramadan tahajjud":
+        return RAMADAN_TAHAJJUD
+    if not form.startswith("ramadan isha"):
+        return PRAYERS[form]
+    # The whole Quran is recited in Taraweeh over the month, an equal share in each rakah.
+    night, nights = map(int, form.split()[2:])
+    shares = nights * TARAWEEH
+    first = (night - 1) * TARAWEEH
+    edges = [len(VERSES) * share // shares for share in range(first, first + TARAWEEH + 1)]
+    passages = list(zip(edges, edges[1:]))
+    taraweeh = [("Taraweeh", 2, passages[i:i + 2]) for i in range(0, TARAWEEH, 2)]
+    return PRAYERS["isha"][:3] + taraweeh + [("Witr in congregation", 3, ["87", "109", "112"])]
 
 
 def azan(prayer, iqamah=False):
@@ -105,11 +165,18 @@ def answer_azan(prayer):
     return lines + [SALAWAT, AFTER_AZAN]
 
 
-def recite_surah(number):
-    lines = [QURAN["1"][0]]
-    for verse, text in enumerate(QURAN[number], 1):
-        lines.append(text)
-        if number == "32" and verse == 15:   # verse of prostration
+def recite_quran(passage):
+    """Recite a surah, given as "112", or a (start, end) range of the whole Quran."""
+    if isinstance(passage, str):
+        verses = [(passage, number) for number in range(1, len(QURAN[passage]) + 1)]
+    else:
+        verses = VERSES[slice(*passage)]
+    lines = []
+    for surah, number in verses:
+        if number == 1 and surah not in ("1", "9"):
+            lines.append(QURAN["1"][0])
+        lines.append(verse(surah, number))
+        if (surah, number) in PROSTRATIONS:
             lines += [TAKBIR] + [SUJUD] * 3 + [TAKBIR]
     return lines
 
@@ -122,8 +189,8 @@ def salah(kind, rakahs, surahs):
             lines.append(TAKBIR)
         lines += QURAN["1"] + [AMEEN]
         if kind != "Fard" or rakah <= 2:   # fard has only al-Fatiha after the second rakah
-            lines += recite_surah(surahs[rakah - 1])
-        if kind == "Witr" and rakah == rakahs:
+            lines += recite_quran(surahs[rakah - 1])
+        if kind.startswith("Witr") and rakah == rakahs:
             lines += [TAKBIR, QUNUT]
         lines += [TAKBIR] + [RUKU] * 3 + RISING
         lines += [TAKBIR] + [SUJUD] * 3 + [TAKBIR, BETWEEN] + [TAKBIR] + [SUJUD] * 3
@@ -133,8 +200,8 @@ def salah(kind, rakahs, surahs):
 
 
 def follow():
-    """Pray one fard behind the Imam, whose words arrive one per line."""
-    silent = {TAAWWUDH, RISING[0], *(verse for surah in QURAN.values() for verse in surah)}
+    """Pray one salah behind the Imam, whose words arrive one per line."""
+    silent = {TAAWWUDH, RISING[0], *(text for surah in QURAN.values() for text in surah)}
     for line in sys.stdin:
         line = line.rstrip("\n")
         if line == SALAH_OVER:
@@ -143,22 +210,26 @@ def follow():
     raise SystemExit("The Imam's voice was lost before the salah ended.")
 
 
-def pray(prayer, fard):
-    """Pray every part, using fard(rakahs, surahs) for the fard, and return the number of rakahs."""
+def pray(form, led):
+    """Pray every part, using led(kind, rakahs, surahs) for what the Imam leads, and return the number of rakahs."""
     total = 0
-    for kind, rakahs, surahs in PRAYERS[prayer]:
+    for kind, rakahs, surahs in parts_of(form):
         print(f"-- {rakahs} rakah {kind}")
-        if kind == "Fard":
-            fard(rakahs, surahs)
-            print("\n".join(["-- after the fard"] + ADHKAR))
+        if kind in LED:
+            led(kind, rakahs, surahs)
         else:
             print("\n".join(salah(kind, rakahs, surahs)), flush=True)
+        if kind == "Fard":
+            print("\n".join(["-- adhkar after the prayer"] + ADHKAR))
+            if "fajr" in form or form == "asr":
+                time_of_day = "evening" if form == "asr" else "morning"
+                print("\n".join([f"-- {time_of_day} adhkar"] + morning_or_evening(form)))
         total += rakahs
     return total
 
 
-def pray_alone(prayer):
-    return pray(prayer, lambda *part: print("\n".join(salah("Fard", *part)), flush=True))
+def pray_alone(form):
+    return pray(form, lambda *part: print("\n".join(salah(*part)), flush=True))
 
 
 def load_times():
@@ -197,6 +268,19 @@ def choose(now, times, done):
                 return prayer, start
     prayer, start, _ = windows(times, days[-1])[0]
     return (prayer, start) if start - LOOKAHEAD <= now and not done(start, prayer) else None
+
+
+def form_for(prayer, day, times):
+    """Friday and Ramadan change what is prayed."""
+    if prayer == "tahajjud" and int(times[str(day)]["ramadan"]):
+        return "ramadan tahajjud"
+    if prayer == "isha":
+        # The night comes before its day, so Taraweeh starts on the evening before the first fast.
+        night = int(times[str(day + timedelta(days=1))]["ramadan"])
+        if night:
+            thirtieth = times[str(day + timedelta(days=31 - night))]["ramadan"]
+            return f"ramadan isha {night} {30 if thirtieth == '30' else 29}"
+    return ON_FRIDAY.get(prayer, prayer) if day.weekday() == 4 else prayer
 
 
 def log_file(start):
@@ -242,10 +326,10 @@ def post(text):
         print(f"::warning::{error}")
 
 
-def congregation(prayer, form, caller):
+def congregation(prayer, form, caller, day):
     """Everyone prays, with Sheikh Imam leading the fard. Returns {agent: rakahs or None}.
 
-    form is what is prayed: the prayer itself, or its Friday form.
+    form is what is prayed: the prayer itself, or its Friday or Ramadan form.
     """
     results = {}
     with tempfile.TemporaryDirectory() as folder:
@@ -257,12 +341,13 @@ def congregation(prayer, form, caller):
                                        text=True, encoding="utf-8")
             running[agent] = (process, out)
 
-        def lead(rakahs, surahs):
+        def lead(kind, rakahs, surahs):
             if form == "jumuah":
-                print(f"{dua.MANAGER} gives the khutbah\n" + "\n".join(KHUTBAH))
-            print(f"{caller} gives the iqamah\n" + "\n".join(azan(prayer, iqamah=True)))
+                print(f"{dua.MANAGER} gives the khutbah\n" + "\n".join(khutbah(day)))
+            if kind == "Fard":
+                print(f"{caller} gives the iqamah\n" + "\n".join(azan(prayer, iqamah=True)))
             print(f"{dua.MANAGER} leads the salah\n{ROWS}")
-            for line in salah("Fard", rakahs, surahs) + [SALAH_OVER]:
+            for line in salah(kind, rakahs, surahs) + [SALAH_OVER]:
                 if line != SALAH_OVER:
                     print(line)
                 for process, _ in running.values():
@@ -299,12 +384,13 @@ def congregation(prayer, form, caller):
 
 
 def run():
-    choice = choose(datetime.now(DUBAI), load_times(), is_logged)
+    times = load_times()
+    choice = choose(datetime.now(DUBAI), times, is_logged)
     if choice is None:
         print("No prayer within the next hour.")
         return 0
     prayer, start = choice
-    form = ON_FRIDAY.get(prayer, prayer) if start.weekday() == 4 else prayer
+    form = form_for(prayer, start.date(), times)
     name = "Jumuah" if form == "jumuah" else prayer.capitalize()
     print(f"Next: {name} at {start:%H:%M} Dubai time on {start:%d %b %Y}", flush=True)
     while (left := (start - datetime.now(DUBAI)).total_seconds()) > 0:
@@ -321,8 +407,8 @@ def run():
         print(f"{caller} recites the azan\n" + "\n".join(azan(prayer)), flush=True)
         post(f"{name} azan by {caller}, {start:%H:%M} Dubai\n" + "\n".join(azan(prayer)))
 
-    expected = sum(part[1] for part in PRAYERS[form])
-    results = congregation(prayer, form, caller)
+    expected = sum(part[1] for part in parts_of(form))
+    results = congregation(prayer, form, caller, start.date())
     covered = [agent for agent, rakahs in results.items() if rakahs != expected]
     for agent in covered:
         print(f"::warning::{dua.name_of(agent)} did not finish {name}, {dua.MANAGER} is praying it again")
@@ -330,10 +416,11 @@ def run():
 
     prayed = dua.AGENTS + 1 - len(covered)
     write_log(start, prayer, began, prayed, caller)
-    parts = ", ".join(f"{rakahs} {kind}" for kind, rakahs, _ in PRAYERS[form])
+    groups = groupby(parts_of(form), key=lambda part: part[0])
+    parts = ", ".join(f"{sum(part[1] for part in group)} {kind}" for kind, group in groups)
     report = f"{name} {timing}: {prayed} of {dua.AGENTS + 1} prayed, {expected} rakahs each ({parts})"
     if caller:
-        report += f". Azan by {caller}, fard led by {dua.MANAGER}"
+        report += f". Azan by {caller}, salah led by {dua.MANAGER}"
     if covered:
         report += f". {dua.MANAGER} covered for {', '.join(map(dua.name_of, covered))}"
     print(report)
@@ -349,8 +436,8 @@ def main():
         return run()
     _, _, agent, prayer, report = sys.argv
     print(f"{dua.name_of(int(agent))} prays {prayer.capitalize()}")
-    if any(part[0] == "Fard" for part in PRAYERS[prayer]):
-        print("\n".join(answer_azan("fajr" if "fajr" in prayer else prayer)))
+    if any(part[0] == "Fard" for part in parts_of(prayer)):
+        print("\n".join(answer_azan("fajr" if "fajr" in prayer else "")))
     rakahs = pray(prayer, lambda *part: follow())
     Path(report).write_text(json.dumps({"rakahs": rakahs}))
     return 0
