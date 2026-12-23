@@ -13,12 +13,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dua:
+  agent:
+    name: Agent ${{ matrix.agent }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    continue-on-error: true   # the manager covers for an agent that fails
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v7
-      - run: python3 dua.py
+      - run: python3 dua.py ${{ matrix.agent }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-${{ matrix.agent }}
+          path: reports/
+          retention-days: 1
+          overwrite: true
+
+  manager:
+    name: Manager
+    needs: agent
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        continue-on-error: true   # with no reports at all, the manager covers everyone
+        with:
+          pattern: agent-*
+          path: reports
+          merge-multiple: true
+      - run: python3 manager.py
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

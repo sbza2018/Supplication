@@ -1,1 +1,2 @@
-# Put one supplication on each line below. Lines starting with # are ignored.
+# Shared Dua, one per line. Every agent without its own Dua recites these.
+# Lines starting with # are ignored.
