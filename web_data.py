@@ -1,0 +1,23 @@
+"""Writes the data the 3D page needs into web/. Run it after changing prayer.py or times.csv."""
+import json
+import shutil
+
+import dua
+import prayer as p
+
+FORMS = ["tahajjud", "ramadan tahajjud", "fajr", "friday fajr", "ishraq", "dhuhr", "jumuah", "asr", "maghrib", "isha"]
+forms = {form: [part for part in p.parts_of(form)] for form in FORMS}
+forms["ramadan isha"] = [(kind, rakahs, None if kind == "Taraweeh" else surahs)
+                         for kind, rakahs, surahs in p.parts_of("ramadan isha 1 30")]
+used = {surah for parts in forms.values() for _, _, surahs in parts for surah in surahs or ()}
+data = {
+    "imam": dua.MANAGER, "names": dua.NAMES, "forms": forms, "led": p.LED,
+    "azan": p.azan("asr"), "fajrAzan": p.azan("fajr"), "iqamah": p.azan("asr", iqamah=True),
+    "quran": {surah: p.recite_quran(surah) for surah in sorted(used, key=int)}, "fatiha": p.QURAN["1"] + [p.AMEEN],
+    "takbir": p.TAKBIR, "thana": p.THANA, "ruku": p.RUKU, "rising": p.RISING, "sujud": p.SUJUD, "between": p.BETWEEN,
+    "tashahhud": p.TASHAHHUD, "salawat": p.SALAWAT, "closing": p.CLOSING_DUA, "salam": p.SALAM, "qunut": p.QUNUT,
+    "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(33, 70), p.verse(33, 71)], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
+    "adhkar": list(dict.fromkeys(p.ADHKAR)), "answer": p.AFTER_AZAN,
+}
+(p.ROOT / "web" / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+shutil.copy(p.ROOT / "times.csv", p.ROOT / "web" / "times.csv")

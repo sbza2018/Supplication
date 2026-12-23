@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: supplication
+    runtime: static
+    buildCommand: "true"        # web/ is already built
+    staticPublishPath: ./web
+    buildFilter:
+      paths:                    # prayer log updates do not need a new deploy
+        - web/**
+        - render.yaml
