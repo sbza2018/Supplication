@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: supplication
+    name: mosque-of-ibn-azhar-and-naseem
     runtime: static
     buildCommand: "true"        # web/ is already built
     staticPublishPath: ./web

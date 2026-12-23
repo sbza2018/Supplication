@@ -3,6 +3,7 @@ import json
 import shutil
 
 import dua
+import family_dua
 import prayer as p
 
 FORMS = ["tahajjud", "ramadan tahajjud", "fajr", "friday fajr", "ishraq", "dhuhr", "jumuah", "asr", "maghrib", "isha"]
@@ -17,7 +18,11 @@ data = {
     "takbir": p.TAKBIR, "thana": p.THANA, "ruku": p.RUKU, "rising": p.RISING, "sujud": p.SUJUD, "between": p.BETWEEN,
     "tashahhud": p.TASHAHHUD, "salawat": p.SALAWAT, "closing": p.CLOSING_DUA, "salam": p.SALAM, "qunut": p.QUNUT,
     "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(33, 70), p.verse(33, 71)], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
+    "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
     "adhkar": list(dict.fromkeys(p.ADHKAR)), "answer": p.AFTER_AZAN,
 }
 (p.ROOT / "web" / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+names = json.loads((p.ROOT / "web-src" / "surahs.json").read_text(encoding="utf-8"))
+(p.ROOT / "web" / "quran.json").write_text(
+    json.dumps({"names": names, "verses": list(p.QURAN.values())}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 shutil.copy(p.ROOT / "times.csv", p.ROOT / "web" / "times.csv")

@@ -12,7 +12,7 @@ const realNow = () => Date.now() + 4 * 3600e3;
 const shift = query.get("at") ? Date.parse(query.get("at") + "Z") - realNow() : 0;
 const now = () => realNow() + shift;
 
-let data, times = {}, log = {}, calls = 0, preview = null;
+let data, times = {}, log = {}, calls = 0, preview = null, quran = null, progress = null, chosen = 0;
 
 // ---------- What happens at each moment ----------
 function steps(kind, rakahs, surahs) {
@@ -51,6 +51,7 @@ function timeline(prayer, form) {
     if (led) add("led", `leads ${rakahs} rakah ${kind}`, steps(kind, rakahs, surahs), 2);
     else add("solo", `Individually: ${rakahs} rakah ${kind}`, steps(kind, rakahs, surahs), 12);
     if (kind === "Fard") add("rest", "Adhkar after the prayer", talk(data.adhkar, 7));
+    if (kind === "Fard") data.familyDua.forEach(([about, lines]) => add("dua", about, [...talk(lines, 9, "dua"), ["dua", 3, data.ameen]]));
   }
   return { out, dur: t };
 }
@@ -101,6 +102,21 @@ function stepAt(s, t) {
   return ["sit", 0, ""];
 }
 
+// Between prayers each one recites Quran from his own place, at the pace that fills the time.
+function reciting(t, person) {
+  if (preview) return null;
+  const { last, next } = around(t); if (!last || !next) return null;
+  const dur = timeline(last.prayer, formFor(last.prayer, last.day)).dur, spent = (t - last.at) / 1000 - dur, room = (next.at - last.at) / 1000 - dur;
+  if (spent < 0) return null;
+  const pace = (4.7 + .05 * person) / 60, saved = progress && { before: progress.before[person], now: progress.now[person] };
+  const here = saved && progress.after === last.day + last.prayer;
+  const count = here ? saved.before + saved.now * spent / room : (saved ? saved.before + saved.now : 0) + spent * pace;
+  if (!quran) return { person };
+  let at = Math.floor(count) % quran.total, surah = 0;
+  while (at >= quran.verses[surah].length) at -= quran.verses[surah++].length;
+  return { person, name: quran.names[surah], verse: at + 1, text: quran.verses[surah][at], done: Math.floor(count / quran.total) };
+}
+
 // ---------- The men ----------
 // Joints in one side plane: [towards the qibla, height, sideways]
 const P = {
@@ -109,6 +125,8 @@ const P = {
   sujud: { foot: [-.44, .09, .11], knee: [.02, .1, .12], hip: [-.12, .56, .09], neck: [.4, .32, 0], head: [.58, .15, 0], elbow: [.4, .2, .27], hand: [.62, .05, .22] },
   sit: { foot: [-.34, .08, .12], knee: [.24, .12, .16], hip: [-.2, .27, .08], neck: [-.13, .78, 0], head: [-.09, 1.0, 0], elbow: [-.04, .5, .26], hand: [.18, .27, .15] },
 };
+P.dua = { ...P.sit, elbow: [.12, .58, .26], hand: [.3, .84, .11] };
+P.read = { ...P.sit, head: [-.03, .985, 0], elbow: [.06, .5, .25], hand: [.27, .5, .13] };
 P.up = { ...P.stand, elbow: [.02, 1.12, .27], hand: [.05, .84, .25] };
 P.raise = { ...P.stand, elbow: [.1, 1.16, .34], hand: [.08, 1.52, .21] };
 P.call = { ...P.stand, elbow: [.12, 1.42, .4], hand: [.03, 1.62, .15] };
@@ -144,12 +162,17 @@ function man(i, scene) {
   const head = new THREE.Group(); g.add(head);
   const skull = mesh(new THREE.SphereGeometry(.125, 18, 14), skin), kufi = mesh(new THREE.SphereGeometry(.134, 18, 10, 0, 7, 0, 1.45), cap), nose = mesh(new THREE.SphereGeometry(.026, 8, 6), skin);
   nose.position.set(0, -.01, -.13); head.add(skull, kufi, nose);
+  const book = new THREE.Group(); g.add(book);
+  for (const side of [-1, 1]) {
+    const cover = mesh(new THREE.BoxGeometry(.17, .012, .24), new THREE.MeshLambertMaterial({ color: "#1c6b4a" })), page = mesh(new THREE.BoxGeometry(.155, .016, .22), new THREE.MeshLambertMaterial({ color: "#fffdf4" }));
+    page.position.y = .008; const half = new THREE.Group(); half.add(cover, page); half.position.x = side * .08; half.rotation.z = side * .22; book.add(half);
+  }
   let shawl = null;
   if (!i) { robe.color.set("#fbfaf6"); shawl = mesh(new THREE.SphereGeometry(.235, 16, 10, 0, 7, 0, 1.6), cap); }
   const [first, second] = who(i).split(" "), plate = nameplate(first, second); scene.add(plate);
   scene.add(g);
   const cur = JSON.parse(JSON.stringify(P.sit)), pos = [SPOTS[i][0], SPOTS[i][1], 0]; let yaw = 0, turn = 0;
-  return function update(pose, place, facing, k) {
+  return Object.assign(function update(pose, place, facing, k) {
     const want = P[pose] || P.sit;
     for (const j of JOINTS) for (let n = 0; n < 3; n++) cur[j][n] += (want[j][n] - cur[j][n]) * k;
     for (let n = 0; n < 3; n++) pos[n] += (place[n] - pos[n]) * k * .6;
@@ -165,14 +188,15 @@ function man(i, scene) {
     at("hip", 0, a); at("foot", 0, b); d.subVectors(a, b); const drop = d.length(), hang = Math.min(1, Math.max(.01, (drop - .55) / .25));
     skirt.position.addVectors(a, b).multiplyScalar(.5); skirt.scale.set(hang * (.95 + cur.foot[2] * 1.5), drop, hang * .85); skirt.quaternion.setFromUnitVectors(up, d.normalize()); skirt.visible = hang > .3;
     at("neck", 0, a); at("hip", 0, b); d.subVectors(a, b).normalize(); chest.position.copy(a).addScaledVector(d, -.1); chest.scale.set(1.18, .8, .8); chest.quaternion.setFromUnitVectors(up, d);
+    book.visible = pose === "read"; book.position.set(0, cur.hand[1] + .06, -cur.hand[0] - .06); book.rotation.x = .55;
     for (const [side, o] of hands) at("hand", side, o.position);
     at("head", 0, head.position);
-    const tilt = Math.min(1, Math.max(0, (cur.head[0] - cur.neck[0]) / .22)) * 1.35;
+    const tilt = Math.min(1, Math.max(0, (cur.head[0] - cur.neck[0]) / .22)) * 1.35 + (pose === "read" ? .3 : 0);
     head.rotation.set(-tilt, turn, 0, "YXZ");
     if (shawl) { at("neck", 0, shawl.position); shawl.position.y -= .06; at("neck", 0, a); at("hip", 0, b); shawl.quaternion.setFromUnitVectors(up, a.sub(b).normalize()); }
     g.position.set(pos[0], pos[2], pos[1]); g.rotation.y = yaw;
     plate.position.set(pos[0], pos[2] + Math.max(cur.head[1], cur.hip[1]) + .27, pos[1] - (yaw > 1 ? -1 : 1) * cur.head[0]);
-  };
+  }, { at: () => a.set(pos[0], pos[2] + cur.neck[1], pos[1]) });
 }
 
 // ---------- The masjid ----------
@@ -234,6 +258,13 @@ function stage() {
     angle = Math.min(1.45, Math.max(-1.45, angle));
   });
   for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, e => { fingers.delete(e.pointerId); pinch = 0; const f = [...fingers.values()][0]; if (f) drag = [f.clientX, f.clientY]; });
+  let tap = null;                                      // tap a man to follow his recitation
+  canvas.addEventListener("pointerdown", e => { tap = [e.clientX, e.clientY]; });
+  canvas.addEventListener("pointerup", e => {
+    if (!tap || Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) > 8) return;
+    const box = canvas.getBoundingClientRect(); let best = 60;
+    men.forEach((m, i) => { const v = m.at().project(camera), gap = Math.hypot((v.x + 1) / 2 * box.width - e.clientX + box.left, (1 - v.y) / 2 * box.height - e.clientY + box.top); if (gap < best) { best = gap; chosen = i; } });
+  });
   canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.min(1.5, Math.max(.45, zoom * Math.exp(e.deltaY * .001))); }, { passive: false });
   let lastSky = "";
   return (t, dt) => {
@@ -251,11 +282,12 @@ function stage() {
     }
     const s = scene_at(t), k = 1 - Math.exp(-dt * 5);
     men.forEach((update, i) => {
-      let pose = "sit", place = [SPOTS[i][0], SPOTS[i][1], 0], facing = 0;
+      let pose = s || preview ? "sit" : "read", place = [SPOTS[i][0], SPOTS[i][1], 0], facing = 0;
       if (s) {
         const { seg, t: st } = s;
         if (seg.type === "azan" && i === s.caller) pose = "call";
         if (seg.type === "iqamah") pose = "stand";
+        if (seg.type === "dua") pose = "dua";
         if (seg.type === "led") pose = stepAt(seg.steps, st - (i ? .7 + (i % 4) * .08 : 0))[0];
         if (seg.type === "solo") pose = stepAt(seg.steps, st - (i * 5 % 12) * .95)[0];
         if (seg.type.startsWith("khutbah") && !i) { place = MINBAR; facing = Math.PI; pose = seg.type === "khutbah" ? "up" : "sit"; }
@@ -271,24 +303,29 @@ const clock = ms => new Date(ms).toISOString().slice(11, 16);
 let shownDay = "";
 function words(t) {
   const { last, next } = around(t); if (!next) { $("state").textContent = "The timetable has ended. It needs extending."; return; }
+  // While a prayer is on and not yet recorded, its own adhan has used up one turn
+  const s0 = !preview && last && WITH_AZAN.includes(last.prayer) && !log[last.day + last.prayer] && t - last.at < 20 * 60e3;
   const left = Math.ceil((next.at - t) / 1000), pad = n => String(n).padStart(2, "0");
   $("nextName").textContent = `${label(next.prayer, formFor(next.prayer, next.day))} at ${clock(next.at)}`;
+  $("by").textContent = WITH_AZAN.includes(next.prayer) ? `Adhan by ${who((calls + (s0 ? 1 : 0)) % 12)}` : "";
   $("count").textContent = `${pad(left / 3600 | 0)}:${pad((left / 60 | 0) % 60)}:${pad(left % 60)}`;
   $("clock").textContent = new Date(t).toISOString().slice(11, 19);
   const s = scene_at(t);
-  let state, arabic = "";
+  let state, arabic = "", hint = "";
   if (s) {
     const { seg } = s, imam = ["led", "khutbah", "khutbahSit"].includes(seg.type);
-    state = imam ? `${data.imam} ${seg.label}` : ["azan", "iqamah"].includes(seg.type) ? `${who(s.caller)} ${seg.label}` : seg.label;
+    state = imam ? `${data.imam} ${seg.label}` : ["azan", "iqamah"].includes(seg.type) ? `${who(s.caller)} ${seg.label}` : seg.type === "dua" ? `${data.imam} makes dua: ${seg.label}` : seg.label;
     if (seg.type !== "solo") arabic = stepAt(seg.steps, s.t)[2];
   } else {
-    const nextCall = WITH_AZAN.includes(next.prayer) ? `. ${who(calls % 12)} calls the adhan` : "";
-    state = `Waiting for ${label(next.prayer, formFor(next.prayer, next.day))}${nextCall}`;
+    const r = reciting(t, chosen);
+    state = r && r.name ? `${who(chosen)} recites ${r.name}, verse ${r.verse}` : "Everyone recites Quran individually";
+    if (r && r.text) arabic = r.text;
+    if (r && r.name) hint = `Tap anyone to follow his Quran. ${r.done ? `He has completed it ${r.done === 1 ? "once" : r.done + " times"}` : "He is on his first completion"}`;
   }
   if ($("state").textContent !== state) $("state").textContent = state;
   if ($("arabic").textContent !== arabic) $("arabic").textContent = arabic;
   $("arabic").className = arabic.length > 90 ? "long" : "";
-  $("mode").hidden = !preview;
+  $("hint").textContent = hint; $("mode").hidden = !preview;
   const today = key(t), mark = today + (last ? last.prayer + last.day : "");
   if (mark !== shownDay && times[today]) {
     shownDay = mark;
@@ -306,6 +343,7 @@ async function readLog() {
       found[date + prayer] = latest = { date, prayer, due, began, prayed, azan }; if (WITH_AZAN.includes(prayer)) count++;
     }
     log = found; calls = count;
+    const place = await fetch(LOG + "quran.json"); if (place.ok) progress = await place.json();
     $("record").textContent = latest ? `Last recorded on GitHub: ${title(latest.prayer)}, due ${latest.due.slice(0, 5)}, began ${latest.began.slice(0, 5)}, ${latest.prayed} prayed` : "Nothing recorded on GitHub yet";
   } catch { $("record").textContent = "The GitHub record could not be loaded"; }
 }
@@ -313,7 +351,7 @@ async function readLog() {
 function show(view) {
   for (const b of document.querySelectorAll("#views button")) b.setAttribute("aria-pressed", b.dataset.view === view);
   if (view === "live") { preview = null; return; }
-  const [prayer, form, type] = { adhan: ["dhuhr", "dhuhr", "azan"], sunnah: ["dhuhr", "dhuhr", "solo"], salah: ["dhuhr", "dhuhr", "led"], khutbah: ["dhuhr", "jumuah", "khutbah"] }[view];
+  const [prayer, form, type] = { adhan: ["dhuhr", "dhuhr", "azan"], sunnah: ["dhuhr", "dhuhr", "solo"], salah: ["dhuhr", "dhuhr", "led"], khutbah: ["dhuhr", "jumuah", "khutbah"], dua: ["dhuhr", "dhuhr", "dua"] }[view];
   preview = { prayer, form, since: now(), caller: calls % 12, offset: timeline(prayer, form).out.find(s => s.type === type).start };
 }
 
@@ -322,6 +360,7 @@ async function start() {
   data = d; const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
   for (const r of rows) times[r[0]] = Object.fromEntries(head.map((h, i) => [h, r[i]]));
   $("views").addEventListener("click", e => e.target.dataset.view && show(e.target.dataset.view));
+  fetch("quran.json").then(r => r.json()).then(q => { quran = { ...q, total: q.verses.reduce((sum, v) => sum + v.length, 0) }; });
   let draw = null;
   try { draw = stage(); } catch (error) { console.error(error); $("nogl").hidden = false; }
   if (query.has("still")) {                            // for checking one moment without the animation

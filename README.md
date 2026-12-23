@@ -1,8 +1,9 @@
-# Supplication
+# Mosque of Ibn Azhar and Naseem
 
 Sheikh Imam and the 11 Abdallahs: five daily prayers, Jumu'ah, Tahajjud, Ishraq, Witr and Taraweeh, at Dubai times.
 
 - `prayer.py` runs the prayers from GitHub Actions and writes `prayer-log/`
+- `family_dua.py` holds the names and the dua made after every fard
 - `web/` is the 3D view (source in `web-src/app.js`, data written by `web_data.py`)
 - `times.csv` holds the Dubai times to the end of 2036
 

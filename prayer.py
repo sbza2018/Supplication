@@ -4,10 +4,14 @@ python3 prayer.py run
     Wait for the next prayer and have the azan recited at its exact time. The 12
     take turns with the azan: Sheikh Imam first, then the 11 agents in order.
     Everyone prays his own sunnah and nafl. Sheikh Imam leads every fard, Taraweeh
-    and the Witr of Ramadan, and the agents follow him line by line. Then he checks everyone and writes the log.
-python3 prayer.py agent 3 fajr FILE
+    and the Witr of Ramadan, and the agents follow him line by line. After the adhkar
+    of every fard he makes the family dua and they say Ameen. After the prayer
+    each one recites Quran on his own until the next prayer, from where he last stopped, and
+    starts again whenever he completes it. Then the Imam checks everyone and writes the log.
+python3 prayer.py agent 3 fajr FILE 0 500
     One agent prays and writes its report to FILE. Started by "run", which also
-    feeds it the Imam's words during the fard.
+    feeds it the Imam's words during the fard. The numbers are the verses he has recited
+    so far and how many to recite now.
 """
 import csv
 import json
@@ -21,10 +25,12 @@ from itertools import groupby
 from pathlib import Path
 
 import dua
+import family_dua
 import manager
 
 ROOT = Path(__file__).resolve().parent
 DUBAI = timezone(timedelta(hours=4))   # Dubai has no daylight saving
+QURAN_FILE = ROOT / "prayer-log" / "quran.json"   # each one's place in the Quran
 LOG_COLUMNS = ["date", "prayer", "due", "began", "prayed", "azan"]
 LOOKAHEAD = timedelta(minutes=60)      # how early the manager may start waiting
 
@@ -199,14 +205,19 @@ def salah(kind, rakahs, surahs):
     return lines + [SALAWAT, CLOSING_DUA, SALAM, SALAM]
 
 
-def follow():
-    """Pray one salah behind the Imam, whose words arrive one per line."""
+def led_words(kind, rakahs=0, surahs=()):
+    """What the Imam says aloud for one salah or for the family dua."""
+    return family_dua.lines() if kind == "Dua" else salah(kind, rakahs, surahs)
+
+
+def follow(kind):
+    """Follow one salah or dua behind the Imam, whose words arrive one per line."""
     silent = {TAAWWUDH, RISING[0], *(text for surah in QURAN.values() for text in surah)}
     for line in sys.stdin:
         line = line.rstrip("\n")
         if line == SALAH_OVER:
             return
-        print("(listens to the Imam)" if line in silent else line)
+        print("(listens to the Imam)" if line in silent or (kind == "Dua" and line != AMEEN) else line)
     raise SystemExit("The Imam's voice was lost before the salah ended.")
 
 
@@ -224,12 +235,45 @@ def pray(form, led):
             if "fajr" in form or form == "asr":
                 time_of_day = "evening" if form == "asr" else "morning"
                 print("\n".join([f"-- {time_of_day} adhkar"] + morning_or_evening(form)))
+            print("-- dua for the family", flush=True)
+            led("Dua")
         total += rakahs
     return total
 
 
+def recite_on(recited, count):
+    """Continue the Quran after the first `recited` verses, starting again after each completion."""
+    at = recited
+    while at < recited + count:
+        start = at % len(VERSES)
+        end = min(len(VERSES), start + recited + count - at)
+        surah, number = VERSES[start]
+        print(f"-- Quran, completion {at // len(VERSES) + 1}, from {surah}:{number}")
+        print("\n".join(recite_quran((start, end))))
+        at += end - start
+        if end == len(VERSES):
+            print("-- Quran completed, starting again")
+    sys.stdout.flush()
+
+
+def quran_shares(start, prayer, form, times):
+    """How many verses each one recites before the next prayer, at about 5 a minute."""
+    days = [start.date() + timedelta(days=offset) for offset in (0, 1)]
+    coming = [begin for day in days for name, begin, _ in windows(times, day)[:7 if day == days[0] else 1] if begin > start]
+    minutes = (min(coming) - start).total_seconds() / 60 - (50 if form.startswith("ramadan isha") else 20)
+    return [int(max(0, minutes) * (4.7 + .05 * person)) for person in range(dua.AGENTS + 1)]
+
+
+def quran_so_far():
+    """Verses recited so far by each of the 12."""
+    if not QURAN_FILE.exists():
+        return [0] * (dua.AGENTS + 1)
+    saved = json.loads(QURAN_FILE.read_text())
+    return [before + now for before, now in zip(saved["before"], saved["now"])]
+
+
 def pray_alone(form):
-    return pray(form, lambda *part: print("\n".join(salah(*part)), flush=True))
+    return pray(form, lambda *part: print("\n".join(led_words(*part)), flush=True))
 
 
 def load_times():
@@ -326,7 +370,7 @@ def post(text):
         print(f"::warning::{error}")
 
 
-def congregation(prayer, form, caller, day):
+def congregation(prayer, form, caller, day, recited, shares):
     """Everyone prays, with Sheikh Imam leading the fard. Returns {agent: rakahs or None}.
 
     form is what is prayed: the prayer itself, or its Friday or Ramadan form.
@@ -336,18 +380,19 @@ def congregation(prayer, form, caller, day):
         running = {}
         for agent in range(1, dua.AGENTS + 1):
             out = open(Path(folder) / f"{agent}.txt", "w+", encoding="utf-8")
-            command = [sys.executable, __file__, "agent", str(agent), form, str(Path(folder) / f"{agent}.json")]
+            command = [sys.executable, __file__, "agent", str(agent), form, str(Path(folder) / f"{agent}.json"),
+                       str(recited[agent]), str(shares[agent])]
             process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                        text=True, encoding="utf-8")
             running[agent] = (process, out)
 
-        def lead(kind, rakahs, surahs):
-            if form == "jumuah":
+        def lead(kind, rakahs=0, surahs=()):
+            if form == "jumuah" and kind == "Fard":
                 print(f"{dua.MANAGER} gives the khutbah\n" + "\n".join(khutbah(day)))
             if kind == "Fard":
                 print(f"{caller} gives the iqamah\n" + "\n".join(azan(prayer, iqamah=True)))
-            print(f"{dua.MANAGER} leads the salah\n{ROWS}")
-            for line in salah(kind, rakahs, surahs) + [SALAH_OVER]:
+            print(f"{dua.MANAGER} makes dua" if kind == "Dua" else f"{dua.MANAGER} leads the salah\n{ROWS}")
+            for line in led_words(kind, rakahs, surahs) + [SALAH_OVER]:
                 if line != SALAH_OVER:
                     print(line)
                 for process, _ in running.values():
@@ -361,6 +406,7 @@ def congregation(prayer, form, caller, day):
         if caller:
             print("\n".join(answer_azan(prayer)))
         pray(form, lead)
+        recite_on(recited[0], shares[0])
         print("::endgroup::", flush=True)
 
         for agent, (process, out) in running.items():
@@ -408,7 +454,8 @@ def run():
         post(f"{name} azan by {caller}, {start:%H:%M} Dubai\n" + "\n".join(azan(prayer)))
 
     expected = sum(part[1] for part in parts_of(form))
-    results = congregation(prayer, form, caller, start.date())
+    recited, shares = quran_so_far(), quran_shares(start, prayer, form, times)
+    results = congregation(prayer, form, caller, start.date(), recited, shares)
     covered = [agent for agent, rakahs in results.items() if rakahs != expected]
     for agent in covered:
         print(f"::warning::{dua.name_of(agent)} did not finish {name}, {dua.MANAGER} is praying it again")
@@ -416,6 +463,9 @@ def run():
 
     prayed = dua.AGENTS + 1 - len(covered)
     write_log(start, prayer, began, prayed, caller)
+    # Someone who did not finish keeps his old place and continues from there next time.
+    shares = [0 if person in covered else share for person, share in enumerate(shares)]
+    QURAN_FILE.write_text(json.dumps({"after": f"{start.date()}{prayer}", "before": recited, "now": shares}) + "\n")
     groups = groupby(parts_of(form), key=lambda part: part[0])
     parts = ", ".join(f"{sum(part[1] for part in group)} {kind}" for kind, group in groups)
     report = f"{name} {timing}: {prayed} of {dua.AGENTS + 1} prayed, {expected} rakahs each ({parts})"
@@ -423,6 +473,7 @@ def run():
         report += f". Azan by {caller}, salah led by {dua.MANAGER}"
     if covered:
         report += f". {dua.MANAGER} covered for {', '.join(map(dua.name_of, covered))}"
+    report += f". Quran: {sum(shares):,} verses recited individually"
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
@@ -434,11 +485,12 @@ def run():
 def main():
     if sys.argv[1:] == ["run"]:
         return run()
-    _, _, agent, prayer, report = sys.argv
+    _, _, agent, prayer, report, recited, count = sys.argv
     print(f"{dua.name_of(int(agent))} prays {prayer.capitalize()}")
     if any(part[0] == "Fard" for part in parts_of(prayer)):
         print("\n".join(answer_azan("fajr" if "fajr" in prayer else "")))
-    rakahs = pray(prayer, lambda *part: follow())
+    rakahs = pray(prayer, lambda kind, *_: follow(kind))
+    recite_on(int(recited), int(count))
     Path(report).write_text(json.dumps({"rakahs": rakahs}))
     return 0
 
