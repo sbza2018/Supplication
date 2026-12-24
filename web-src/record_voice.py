@@ -16,7 +16,7 @@ web = Path(__file__).resolve().parent.parent / "web"
 data = json.loads((web / "data.json").read_text(encoding="utf-8"))
 quran = {verse for surah in json.loads((web / "quran.json").read_text(encoding="utf-8"))["verses"] for verse in surah}
 lines = [data[k] for k in ("takbir", "thana", "ruku", "sujud", "between", "tashahhud", "salawat", "closing", "salam", "qunut", "praise", "ameen", "answer")]
-lines += [" ".join(data["rising"]), *data["iqamah"], *data["adhkar"], *(line for _, dua in data["familyDua"] for line in dua)]
+lines += [" ".join(data["rising"]), *data["iqamah"], *data["adhkar"], *data["morning"], *data["evening"], *(line for _, dua in data["familyDua"] for line in dua)]
 voice = PiperVoice.load(sys.argv[1])
 folder = web / "voice"
 folder.mkdir(exist_ok=True)

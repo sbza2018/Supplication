@@ -74,19 +74,19 @@ SAJDAH_STEPS = 20
 STEPS = [step for place in VERSES
          for step in ([place, "sajdah"] + [None] * (SAJDAH_STEPS - 1) if place in PROSTRATIONS else [place])]
 QUARTER = 15 * 60
-DUA_SECONDS = 245
+DUA_SECONDS = 244
 QURAN_BEGINS = {   # how long each prayer takes on the page, in seconds
-    "tahajjud": 1742,
-    "ramadan tahajjud": 1214,
-    "fajr": 1279,
-    "friday fajr": 1884,
+    "tahajjud": 1740,
+    "ramadan tahajjud": 1213,
+    "fajr": 2210,
+    "friday fajr": 2815,
     "ishraq": 304,
-    "dhuhr": 2288,
-    "jumuah": 2621,
-    "asr": 1681,
-    "maghrib": 1685,
-    "isha": 2288,
-    "ramadan isha": 5569,
+    "dhuhr": 2544,
+    "jumuah": 3243,
+    "asr": 2594,
+    "maghrib": 1941,
+    "isha": 2544,
+    "ramadan isha": 8580,
 }
 
 
@@ -159,6 +159,20 @@ def morning_or_evening(prayer):
     return lines + ["سُبْحَانَ اللَّهِ وَبِحَمْدِهِ"] * 100
 
 
+def taraweeh_edges(nights):
+    """Where each rakah of the month starts, as places in VERSES, with an equal length to recite in each."""
+    lengths = [sum("ء" <= letter <= "ي" or letter == "ٱ" for letter in verse(*place)) for place in VERSES]
+    total, shares, edges, so_far = sum(lengths), nights * TARAWEEH, [0], 0
+    for at, length in enumerate(lengths, 1):
+        so_far += length
+        while len(edges) < shares and so_far >= total * len(edges) / shares and at > edges[-1]:
+            edges.append(at)
+    while len(edges) < shares:                            # only if long verses used up some places
+        widest = max(range(1, len(edges)), key=lambda i: edges[i] - edges[i - 1])
+        edges.insert(widest, (edges[widest] + edges[widest - 1]) // 2)
+    return edges + [len(VERSES)]
+
+
 def parts_of(form):
     """The (kind, rakahs, surahs) of a prayer. Ramadan forms: "ramadan tahajjud", "ramadan isha 5 30"."""
     if form == "ramadan tahajjud":
@@ -167,9 +181,8 @@ def parts_of(form):
         return PRAYERS[form]
     # The whole Quran is recited in Taraweeh over the month, an equal share in each rakah.
     night, nights = map(int, form.split()[2:])
-    shares = nights * TARAWEEH
     first = (night - 1) * TARAWEEH
-    edges = [len(VERSES) * share // shares for share in range(first, first + TARAWEEH + 1)]
+    edges = taraweeh_edges(nights)[first:first + TARAWEEH + 1]
     passages = list(zip(edges, edges[1:]))
     taraweeh = [("Taraweeh", 2, passages[i:i + 2]) for i in range(0, TARAWEEH, 2)]
     return PRAYERS["isha"][:3] + taraweeh + [("Witr in congregation", 3, ["87", "109", "112"])]

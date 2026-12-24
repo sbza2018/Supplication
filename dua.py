@@ -1,11 +1,13 @@
 """One Dua agent. Usage: python3 dua.py 3
 
 Agent 3 recites the file in agents/ that starts with 03. If that file has no Dua in it, the agent
-recites the shared lines.txt instead. It then writes a report for the manager.
+recites the shared lines.txt, and if that is empty too, the family dua. It then writes a report for the manager.
 """
 import json
 import sys
 from pathlib import Path
+
+import family_dua
 
 # ---------------- SETTINGS ----------------
 MANAGER = "Sheikh Imam"
@@ -45,7 +47,7 @@ def name_of(agent):
 
 def lines_for(agent):
     own = ROOT / "agents" / f"{agent:02d}_{name_of(agent).replace(' ', '_')}.txt"
-    return read_lines(own) or read_lines(ROOT / "lines.txt")
+    return read_lines(own) or read_lines(ROOT / "lines.txt") or [line for _, line in family_dua.own()]
 
 
 def recite(agent):

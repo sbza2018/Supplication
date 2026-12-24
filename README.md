@@ -8,3 +8,5 @@ Sheikh Imam and the 11 Abdallahs: five daily prayers, Jumu'ah, Tahajjud, Ishraq,
 - `times.csv` holds the Dubai times to the end of 2036
 
 [Deploy the 3D view to Render](https://render.com/deploy?repo=https://github.com/sbza2018/Supplication)
+
+The men are made from the MakeHuman base mesh (CC0). Quran recitation streams from everyayah.com, adhans from aladhan.com. Duas are recorded with the Piper ar_JO-kareem voice.

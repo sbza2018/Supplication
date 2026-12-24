@@ -17,13 +17,16 @@ data = {
     "quran": {surah: p.recite_quran(surah) for surah in sorted(used, key=int)}, "fatiha": p.QURAN["1"] + [p.AMEEN],
     "takbir": p.TAKBIR, "thana": p.THANA, "ruku": p.RUKU, "rising": p.RISING, "sujud": p.SUJUD, "between": p.BETWEEN,
     "tashahhud": p.TASHAHHUD, "salawat": p.SALAWAT, "closing": p.CLOSING_DUA, "salam": p.SALAM, "qunut": p.QUNUT,
-    "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(33, 70), p.verse(33, 71)], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
+    "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(4, 1), p.verse(33, 70), p.verse(33, 71)],
+    "khutbahs": [[p.verse(surah, n) for n in range(first, last + 1)] for surah, first, last in p.KHUTBAH_PASSAGES], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
     "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
     "begins": p.QURAN_BEGINS, "duaSeconds": p.DUA_SECONDS, "sajdahSteps": p.SAJDAH_STEPS,
     "sajdahs": sorted([int(surah), number] for surah, number in p.PROSTRATIONS),
     "seconds": {p.verse(*place.split(":")[:1], int(place.split(":")[1])): secs for place, secs in
                 json.loads((p.ROOT / "web-src" / "imam_seconds.json").read_text()).items()},
-    "adhkar": list(dict.fromkeys(p.ADHKAR)), "answer": p.AFTER_AZAN,
+    "wall": {"band": p.verse(2, 43), "ring": " ".join(p.verse(24, 35).lstrip("۞").split()[:4]).rstrip("ۚ")},
+    "adhkar": p.ADHKAR, "morning": p.morning_or_evening("fajr"), "evening": p.morning_or_evening("asr"),
+    "taraweeh": {nights: p.taraweeh_edges(nights) for nights in (29, 30)}, "answer": p.AFTER_AZAN,
 }
 (p.ROOT / "web" / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 names = json.loads((p.ROOT / "web-src" / "surahs.json").read_text(encoding="utf-8"))

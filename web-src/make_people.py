@@ -84,33 +84,33 @@ def pack(name, v, t, extra=None):
 # Head: metres, looking along -z, origin in the middle of the skull
 arm = np.abs(V[:, 0]) > 1.05
 v, t = cut((V[:, 1] > 5.55) & ~arm)
+coarse = v, t
 v, t = subdivide(v, t)
 centre = np.array([0, 7.72, .42])
-v = (v - centre) * np.array([-1, 1, -1]) * .1
-np.save("/tmp/fig/head_v.npy", v); np.save("/tmp/fig/head_t.npy", t)
+place = lambda v: (v - centre) * np.array([-1, 1, -1]) * .1
+v, small = place(v), place(coarse[0])
 n = normals(v, t)
 eyes = [((V[sorted({q for f in faces[f"helper-{s}-eye"] for q in f})]).mean(0) - centre) * np.array([-1, 1, -1]) * .1 for s in "lr"]
-x, y, z = v.T
-front = -z
 import importlib.util, os
 paint = importlib.util.spec_from_file_location("paint", os.path.join(os.path.dirname(os.path.abspath(__file__)), "paint_face.py"))
 module = importlib.util.module_from_spec(paint); paint.loader.exec_module(module)
-module.head(v, t, n, eyes, pack)
+module.head(small, coarse[1], normals(small, coarse[1]), eyes, pack, "skin")
+module.head(v, t, n, eyes, pack, "hair")
 pieces["eyes"] = [list(np.round(e, 5)) for e in eyes]
 
-# Left hand: origin at the wrist, fingers along +y, palm towards +z
+# Left hand: origin at the wrist, fingers along +y, palm towards -z
 wrist, elbow = joint("l-hand"), joint("l-elbow")
 tip = joint("l-finger-3-4")
 axis = tip - wrist; axis /= np.linalg.norm(axis)
 across = joint("l-finger-2-1") - joint("l-finger-5-1"); across -= axis * (across @ axis); across /= np.linalg.norm(across)
 palm = np.cross(across, axis)
 local = (V - wrist) @ np.array([across, axis, palm]).T
-v, t = cut((local[:, 1] > -.75) & (np.linalg.norm(local, axis=1) < 3) & (V[:, 0] > 2.5))
+v, t = cut((local[:, 1] > -.32) & (np.linalg.norm(local, axis=1) < 3) & (V[:, 0] > 2.5))
 v = (v - wrist) @ np.array([across, axis, palm]).T * .1
-pack("hand", *subdivide(v, t))
+pack("hand", v, t)
 
 # Left foot: origin at the ankle, toes along -z
 ankle = joint("l-ankle")
 v, t = cut((V[:, 1] < -6.9) & (V[:, 0] > 0))
-pack("foot", *subdivide((v - ankle) * np.array([-1, 1, -1]) * .1, t))
+pack("foot", (v - ankle) * np.array([-1, 1, -1]) * .1, t)
 json.dump(pieces, open(out, "w"))
