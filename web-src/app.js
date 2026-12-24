@@ -151,7 +151,8 @@ P.raise = { ...P.stand, elbow: [.1, 1.16, .34], hand: [.08, 1.52, .21] };
 P.call = { ...P.stand, elbow: [.12, 1.42, .4], hand: [.03, 1.62, .15] };
 const TURN = { salamR: -1, salamL: 1 };
 const JOINTS = Object.keys(P.stand);
-const BONES = [["hip", "neck", .175, .165], ["hip", "knee", .165, .14], ["knee", "foot", .14, .085], ["neck", "elbow", .085, .07], ["elbow", "hand", .07, .055]];
+const BONES = [["hip", "neck", .175, .165], ["hip", "knee", .165, .14], ["knee", "foot", .14, .085], ["neck", "elbow", .085, .07], ["elbow", "hand", .075, .085]];
+const CLOTH = [["hip", "knee", .2, .19], ["knee", "foot", .19, .15]];   // the kandoora across both legs
 
 const SPOTS = [[0, -2.7]];
 [4, 4, 3].forEach((n, row) => { for (let i = 0; i < n; i++) SPOTS.push([(i - (n - 1) / 2) * .92, -.35 + row * 1.75]); });
@@ -168,14 +169,16 @@ function nameplate(first, second) {
   return s;
 }
 function man(i, scene) {
-  const robe = new THREE.MeshLambertMaterial({ color: i ? ["#f3f1ec", "#e6e9ee", "#efe9dd"][i % 3] : "#fbfaf6" });
+  const robe = new THREE.MeshLambertMaterial({ color: "#f8f7f3" });
   const skin = new THREE.MeshLambertMaterial({ color: ["#b98560", "#a06f4c", "#c79873", "#8a5c3f"][i % 4] });
-  const cap = new THREE.MeshLambertMaterial({ color: i ? "#ffffff" : "#1c7f82" });
+  const cap = new THREE.MeshLambertMaterial({ color: "#ffffff" });
   const g = new THREE.Group(), parts = [];
   const mesh = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; g.add(o); return o; };
   for (const [from, to, r1, r2] of BONES) for (const side of from === "hip" && to === "neck" ? [0] : [-1, 1]) {
     parts.push({ from, to, side, o: mesh(new THREE.CylinderGeometry(r2, r1, 1, 12), robe), ends: [[from, r1], [to, r2]].map(([j, r]) => [j, mesh(new THREE.SphereGeometry(j === "foot" ? .07 : r, 12, 8), j === "foot" ? skin : robe)]) });
   }
+  for (const [from, to, r1, r2] of CLOTH) parts.push({ from, to, side: 0, o: mesh(new THREE.CylinderGeometry(r2, r1, 1, 16), robe), ends: [[from, r1], [to, r2]].map(([j, r]) => [j, mesh(new THREE.SphereGeometry(r, 14, 10), robe)]) });
+  const tassel = mesh(new THREE.CylinderGeometry(.008, .016, .24, 8), new THREE.MeshLambertMaterial({ color: "#d8d2c4" }));
   const hands = [-1, 1].map(side => [side, mesh(new THREE.SphereGeometry(.058, 10, 8), skin)]);
   const skirt = mesh(new THREE.CylinderGeometry(.185, .235, 1, 20), robe), chest = mesh(new THREE.SphereGeometry(.2, 16, 12), robe);
   const head = new THREE.Group(); g.add(head);
@@ -187,7 +190,11 @@ function man(i, scene) {
     page.position.y = .008; const half = new THREE.Group(); half.add(cover, page); half.position.x = side * .08; half.rotation.z = side * .22; book.add(half);
   }
   let shawl = null;
-  if (!i) { robe.color.set("#fbfaf6"); shawl = mesh(new THREE.SphereGeometry(.235, 16, 10, 0, 7, 0, 1.6), cap); }
+  if (!i) {                                            // the Imam wears a ghutra with his kandoora
+    shawl = mesh(new THREE.SphereGeometry(.25, 18, 10, 0, 7, 0, 1.6), cap);
+    const drape = mesh(new THREE.CylinderGeometry(.138, .2, .27, 18, 1, true, -1.95, 3.9), new THREE.MeshLambertMaterial({ color: "#ffffff", side: THREE.DoubleSide })), agal = mesh(new THREE.TorusGeometry(.132, .014, 8, 24), new THREE.MeshLambertMaterial({ color: "#17181c" }));
+    drape.position.y = -.12; agal.rotation.x = Math.PI / 2; agal.position.y = .05; head.add(drape, agal);
+  }
   const [first, second] = who(i).split(" "), plate = nameplate(first, second); scene.add(plate);
   scene.add(g);
   const cur = JSON.parse(JSON.stringify(P.sit)), pos = [SPOTS[i][0], SPOTS[i][1], 0]; let yaw = 0, turn = 0;
@@ -208,6 +215,7 @@ function man(i, scene) {
     skirt.position.addVectors(a, b).multiplyScalar(.5); skirt.scale.set(hang * (.95 + cur.foot[2] * 1.5), drop, hang * .85); skirt.quaternion.setFromUnitVectors(up, d.normalize()); skirt.visible = hang > .3;
     at("neck", 0, a); at("hip", 0, b); d.subVectors(a, b).normalize(); chest.position.copy(a).addScaledVector(d, -.1); chest.scale.set(1.18, .8, .8); chest.quaternion.setFromUnitVectors(up, d);
     book.visible = pose === "read"; book.position.set(0, cur.hand[1] + .06, -cur.hand[0] - .06); book.rotation.x = .55;
+    tassel.position.copy(a).addScaledVector(d, -.16); tassel.position.addScaledVector(b.set(0, d.z, -d.y), .185); tassel.quaternion.setFromUnitVectors(up, d);
     for (const [side, o] of hands) at("hand", side, o.position);
     at("head", 0, head.position);
     const tilt = Math.min(1, Math.max(0, (cur.head[0] - cur.neck[0]) / .22)) * 1.35 + (pose === "read" ? .3 : 0);
