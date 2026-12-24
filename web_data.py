@@ -19,7 +19,7 @@ data = {
     "tashahhud": p.TASHAHHUD, "salawat": p.SALAWAT, "closing": p.CLOSING_DUA, "salam": p.SALAM, "qunut": p.QUNUT,
     "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(4, 1), p.verse(33, 70), p.verse(33, 71)],
     "khutbahs": [[p.verse(surah, n) for n in range(first, last + 1)] for surah, first, last in p.KHUTBAH_PASSAGES], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
-    "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
+    "asma": family_dua.NAMES_OF_ALLAH, "asmaTimes": family_dua.NAMES_TIMES, "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
     "begins": p.QURAN_BEGINS, "duaSeconds": p.DUA_SECONDS, "sajdahSteps": p.SAJDAH_STEPS,
     "sajdahs": sorted([int(surah), number] for surah, number in p.PROSTRATIONS),
     "seconds": {p.verse(*place.split(":")[:1], int(place.split(":")[1])): secs for place, secs in

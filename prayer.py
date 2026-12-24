@@ -70,24 +70,24 @@ def verse(surah, number):
     return QURAN[str(surah)][number - 1]
 
 
-# The Quran as equal steps of time: one for each verse, and 13 for a sajdah tilawah with its dua
-SAJDAH_STEPS = 20
+# The Quran as equal steps of time: one for each verse, and 32 for a sajdah tilawah with its dua
+SAJDAH_STEPS = 31
 STEPS = [step for place in VERSES
          for step in ([place, "sajdah"] + [None] * (SAJDAH_STEPS - 1) if place in PROSTRATIONS else [place])]
 QUARTER = 15 * 60
-DUA_SECONDS = 244
+DUA_SECONDS = 378
 QURAN_BEGINS = {   # how long each prayer takes on the page, in seconds
     "tahajjud": 1740,
     "ramadan tahajjud": 1213,
-    "fajr": 2210,
-    "friday fajr": 2815,
+    "fajr": 2748,
+    "friday fajr": 3353,
     "ishraq": 304,
-    "dhuhr": 2544,
-    "jumuah": 3243,
-    "asr": 2594,
-    "maghrib": 1941,
-    "isha": 2544,
-    "ramadan isha": 8580,
+    "dhuhr": 3082,
+    "jumuah": 3781,
+    "asr": 3132,
+    "maghrib": 2479,
+    "isha": 3082,
+    "ramadan isha": 9118,
 }
 
 
@@ -271,6 +271,7 @@ def pray(form, led):
             if "fajr" in form or form == "asr":
                 time_of_day = "evening" if form == "asr" else "morning"
                 print("\n".join([f"-- {time_of_day} adhkar"] + morning_or_evening(form)))
+            print("\n".join([f"-- Asma ul Husna, {family_dua.NAMES_TIMES} times"] + family_dua.NAMES_OF_ALLAH * family_dua.NAMES_TIMES))
             print("-- dua for the family", flush=True)
             led("Dua")
         total += rakahs

@@ -96,6 +96,7 @@ function build(prayer, form, day) {
       if (prayer === "fajr") add("rest", "Morning adhkar", counted(data.morning));
       if (prayer === "asr") add("rest", "Evening adhkar", counted(data.evening));
     }
+    if (kind === "Fard") for (let n = 1; n <= data.asmaTimes; n++) add("rest", `The names of Allah, Asma ul Husna, ${n} of ${data.asmaTimes}`, talk(data.asma, "sit"));
     if (kind === "Fard") data.familyDua.forEach(([about, lines]) => add("dua", about, [...talk(lines, "dua"), ["dua", 2, data.ameen]]));
   }
   return { out, dur: t };

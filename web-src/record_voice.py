@@ -16,15 +16,19 @@ web = Path(__file__).resolve().parent.parent / "web"
 data = json.loads((web / "data.json").read_text(encoding="utf-8"))
 quran = {verse for surah in json.loads((web / "quran.json").read_text(encoding="utf-8"))["verses"] for verse in surah}
 lines = [data[k] for k in ("takbir", "thana", "ruku", "sujud", "between", "tashahhud", "salawat", "closing", "salam", "qunut", "praise", "ameen", "answer")]
-lines += [" ".join(data["rising"]), *data["iqamah"], *data["adhkar"], *data["morning"], *data["evening"], *(line for _, dua in data["familyDua"] for line in dua)]
+lines += [" ".join(data["rising"]), *data["iqamah"], *data["asma"], *data["adhkar"], *data["morning"], *data["evening"], *(line for _, dua in data["familyDua"] for line in dua)]
 voice = PiperVoice.load(sys.argv[1])
 folder = web / "voice"
 folder.mkdir(exist_ok=True)
+done = json.loads((web / "voice.json").read_text(encoding="utf-8")) if (web / "voice.json").exists() else {}
 index = {}
 for line in dict.fromkeys(lines):
     if line in quran:
         continue
     name = hashlib.sha1(line.encode()).hexdigest()[:10] + ".mp3"
+    if line in done and (folder / name).exists():   # recorded before: keep it
+        index[line] = done[line]
+        continue
     spoken = ". ".join([line] * 3) if line in (data["ruku"], data["sujud"]) else line
     with wave.open("/tmp/line.wav", "wb") as out:
         voice.synthesize_wav(spoken + ".", out, syn_config=SynthesisConfig(length_scale=1.22))
