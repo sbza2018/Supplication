@@ -1,13 +1,14 @@
 name: Timer
 
 # A second clock, for when GitHub's schedule does not fire. The environment "every-15-minutes" has a
-# 15 minute wait timer, which holds this job without using a machine. Then it starts the prayer
-# watch and the next timer. Without that wait timer it stops at once instead of looping.
+# 15 minute wait timer, which holds this job without using a machine. Then it starts the prayer job
+# only if a prayer is near, and the next timer. Without that wait timer it stops instead of looping.
 on:
   workflow_dispatch:
 
 permissions:
   actions: write
+  contents: read
 
 concurrency:
   group: timer
@@ -22,12 +23,23 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Start the prayer watch and the next timer
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Start the prayer job if one is near
+        run: |
+          active=$(gh api "repos/$GH_REPO/actions/workflows/prayer.yml/runs?per_page=10" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          due=$(python3 prayer.py due)
+          echo "Prayer near: $due, already running: $active"
+          if [ "$due" = yes ] && [ "$active" = 0 ]; then
+            for i in 1 2 3; do gh workflow run prayer.yml --ref main && break; sleep 10; done
+          fi
+      - name: Set the next timer
+        if: ${{ !cancelled() }}                  # even if the step above had a problem
         run: |
           began=$(date -d "$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)" +%s)
           waited=$(( $(date +%s) - began ))
           echo "Waited $waited seconds"
-          for i in 1 2 3; do gh workflow run prayer.yml --ref main && break; sleep 10; done
           if [ "$waited" -lt 600 ]; then
             echo "The 15 minute wait timer is not set on the environment, so the timer stops here."
             exit 0

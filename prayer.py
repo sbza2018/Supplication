@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent
 DUBAI = timezone(timedelta(hours=4))   # Dubai has no daylight saving
 QURAN_FILE = ROOT / "prayer-log" / "quran.json"   # each one's place in the Quran
 LOG_COLUMNS = ["date", "prayer", "due", "began", "prayed", "azan"]
-LOOKAHEAD = timedelta(minutes=60)      # how early the manager may start waiting
+LOOKAHEAD = timedelta(minutes=30)      # how early the manager may start waiting; the timer looks every 15
 
 # What is prayed, in order: (kind, rakahs, surahs recited after al-Fatiha).
 # Rakah counts are Hanafi. The surahs named here are the ones reported in the hadith.
@@ -505,7 +505,7 @@ def run():
     times = load_times()
     choice = choose(datetime.now(DUBAI), times, is_logged)
     if choice is None:
-        print("No prayer within the next hour.")
+        print("No prayer is near.")
         return 0
     prayer, start = choice
     form = form_for(prayer, start.date(), times)
@@ -559,6 +559,9 @@ def run():
 def main():
     if sys.argv[1:] == ["run"]:
         return run()
+    if sys.argv[1:] == ["due"]:                          # asked by the timer, so nothing starts without a reason
+        print("yes" if choose(datetime.now(DUBAI), load_times(), is_logged) else "no")
+        return 0
     _, _, agent, prayer, report, recited, count = sys.argv
     print(f"{dua.name_of(int(agent))} prays {prayer.capitalize()}")
     if any(part[0] == "Fard" for part in parts_of(prayer)):

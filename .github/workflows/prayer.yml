@@ -1,10 +1,9 @@
 name: Mosque of Ibn Azhar and Naseem
 
-# GitHub often starts scheduled runs late, so a run begins up to an hour early,
-# waits, and starts at the exact time. Extra runs find nothing to do and stop.
+# The timer starts this up to half an hour before a prayer. It waits, and begins at the exact time.
 on:
   schedule:
-    - cron: "4,19,34,49 * * * *"
+    - cron: "23 */3 * * *"   # only a backup: it restarts the timer if that ever stops
   workflow_dispatch:
 
 permissions:
@@ -19,7 +18,7 @@ jobs:
   prayer:
     name: Sheikh Imam and the 11 Abdallahs
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
