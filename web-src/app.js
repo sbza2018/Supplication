@@ -19,7 +19,7 @@ const AZAN_SECONDS = 260;
 const letters = s => s.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\s،.]/g, "").length;
 const thrice = s => s === data.ruku || s === data.sujud;
 // How long a line takes to say: the Imam's own recitation where it was measured, otherwise by its length
-const say = s => data.seconds[s] ? data.seconds[s] + .4 : Math.max(2, letters(s) * (thrice(s) ? 3 : 1) / 9 + 1);
+const say = s => data.seconds[s] ? data.seconds[s] + .4 : data.voice[s] ? data.voice[s][1] * 1.08 + .3 : Math.max(2, letters(s) * (thrice(s) ? 3 : 1) / 9 + 1);
 function steps(kind, rakahs, surahs) {
   const s = [["raise", 2, data.takbir], ["stand", say(data.thana), data.thana]];
   for (let r = 1; r <= rakahs; r++) {
@@ -153,34 +153,31 @@ const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfA
 const player = new Audio(), ahead = new Audio(); player.preload = ahead.preload = "auto";
 let listening = null, clip = null, turn = 0, busy = false, lastId = "", cursor = null, handled = 0, queue = [], placeOf = null;
 const verseFile = (person, [surah, n]) => `${EVERYAYAH}${RECITERS[person][0]}/${String(surah + 1).padStart(3, "0")}${String(n + 1).padStart(3, "0")}.mp3`;
-const arabicVoice = () => window.speechSynthesis?.getVoices().find(v => /^ar/i.test(v.lang));
+// The duas are one recorded voice, played a little deeper or higher so that every man sounds different
+const TONE = [.93, 1.08, 1.0, .96, 1.13, .98, 1.05, .945, 1.1, 1.02, .97, 1.15];
 
-function interrupt() { turn++; busy = false; clip = null; lastId = ""; cursor = null; queue = []; player.onended = player.onerror = null; player.pause(); window.speechSynthesis?.cancel(); }
+function interrupt() { turn++; busy = false; clip = null; lastId = ""; cursor = null; queue = []; player.onended = player.onerror = null; player.pause();}
 function listen(person) {
   interrupt();
   if (person === null || person === listening) { listening = null; return; }
   chosen = listening = person;
   pump();                                              // inside the tap, or phones refuse to play
-  if (clip?.src) window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
-  else { player.src = SILENCE; player.play().catch(() => {}); }
+  if (!clip?.src) { player.src = SILENCE; player.play().catch(() => {}); }
 }
 function play(person, item) {
   const mine = ++turn, done = () => { if (mine === turn) { busy = false; pump(); } };
   busy = true; clip = item;
   const place = item.place || (!item.src && placeOf?.get(item.text));
   if (place) { item.src = verseFile(person, place); item.voice = RECITERS[person][1]; }
+  const recorded = !item.src && data.voice[item.text]; if (recorded) { item.src = "voice/" + recorded[0]; item.voice = "recorded Arabic voice"; }
   if (item.src) {
     player.onended = done; player.onerror = () => setTimeout(done, 1500); player.src = item.src;
+    player.preservesPitch = player.mozPreservesPitch = player.webkitPreservesPitch = !recorded; player.defaultPlaybackRate = player.playbackRate = recorded ? TONE[person] : 1;
     if (item.from > 3) player.onloadedmetadata = () => { if (mine === turn && item.from < player.duration) player.currentTime = item.from; }; else player.onloadedmetadata = null;
     player.play().catch(error => { if (mine === turn && error.name === "NotAllowedError") listen(null); });
     return;
   }
-  const voice = arabicVoice(), text = thrice(item.text) ? Array(3).fill(item.text).join("، ") : item.text;
-  if (!voice || !text) { item.voice = "no Arabic voice on this device"; setTimeout(done, text ? say(item.text) * 1000 : 500); return; }
-  const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; item.voice = "your device's Arabic voice";
-  u.pitch = .62 + (person * 5 % 12) * .05; u.rate = .82 + (person * 7 % 12) * .018;   // so each man sounds different
-  u.onend = u.onerror = done; setTimeout(done, say(item.text) * 2500 + 4000);          // some browsers forget to say when they finish
-  speechSynthesis.speak(u);
+  setTimeout(done, item.text ? say(item.text) * 1000 : 500);   // a line with no recording passes in silence
 }
 function pump() {
   if (listening === null || busy || !data) return;
@@ -481,12 +478,12 @@ function show(view) {
 }
 
 async function start() {
-  const [d, csv] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("times.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'")]);
-  data = d; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", say(x), x, about]), ["dua", 2, d.ameen, about]]);
+  const [d, voice, csv] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("voice.json").then(r => r.json()), fetch("times.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'")]);
+  data = d; data.voice = voice; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", say(x), x, about]), ["dua", 2, d.ameen, about]]);
   const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
   for (const r of rows) times[r[0]] = Object.fromEntries(head.map((h, i) => [h, r[i]]));
   $("sound").addEventListener("click", () => { listen(listening === null ? chosen : null); words(now()); });
-  setInterval(pump, 150); window.speechSynthesis?.getVoices();
+  setInterval(pump, 150);
   $("views").addEventListener("click", e => e.target.dataset.view && show(e.target.dataset.view));
   fetch("quran.json").then(r => r.json()).then(q => { 
     const places = [], steps = [], sajdahs = new Set(data.sajdahs.map(String));
