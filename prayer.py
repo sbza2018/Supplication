@@ -69,24 +69,24 @@ def verse(surah, number):
     return QURAN[str(surah)][number - 1]
 
 
-# The Quran as equal steps of time: one for each verse, and 12 for a sajdah tilawah with its dua
-SAJDAH_STEPS = 12
+# The Quran as equal steps of time: one for each verse, and 13 for a sajdah tilawah with its dua
+SAJDAH_STEPS = 13
 STEPS = [step for place in VERSES
          for step in ([place, "sajdah"] + [None] * (SAJDAH_STEPS - 1) if place in PROSTRATIONS else [place])]
 QUARTER = 15 * 60
-DUA_SECONDS = 148
+DUA_SECONDS = 156
 QURAN_BEGINS = {   # how long each prayer takes on the page, in seconds
-    "tahajjud": 1148,
-    "ramadan tahajjud": 792,
-    "fajr": 980,
-    "friday fajr": 1208,
-    "ishraq": 198,
-    "dhuhr": 1628,
-    "jumuah": 1936,
-    "asr": 1232,
-    "maghrib": 1222,
-    "isha": 1628,
-    "ramadan isha": 3536,
+    "tahajjud": 1379,
+    "ramadan tahajjud": 959,
+    "fajr": 1032,
+    "friday fajr": 1626,
+    "ishraq": 240,
+    "dhuhr": 1838,
+    "jumuah": 2120,
+    "asr": 1358,
+    "maghrib": 1350,
+    "isha": 1838,
+    "ramadan isha": 4436,
 }
 
 

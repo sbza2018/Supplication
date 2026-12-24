@@ -21,6 +21,8 @@ data = {
     "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
     "begins": p.QURAN_BEGINS, "duaSeconds": p.DUA_SECONDS, "sajdahSteps": p.SAJDAH_STEPS,
     "sajdahs": sorted([int(surah), number] for surah, number in p.PROSTRATIONS),
+    "seconds": {p.verse(*place.split(":")[:1], int(place.split(":")[1])): secs for place, secs in
+                json.loads((p.ROOT / "web-src" / "imam_seconds.json").read_text()).items()},
     "adhkar": list(dict.fromkeys(p.ADHKAR)), "answer": p.AFTER_AZAN,
 }
 (p.ROOT / "web" / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

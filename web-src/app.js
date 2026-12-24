@@ -15,20 +15,25 @@ const now = () => realNow() + shift;
 let data, times = {}, log = {}, calls = 0, preview = null, quran = null, progress = null, chosen = 0;
 
 // ---------- What happens at each moment ----------
+const AZAN_SECONDS = 260;
+const letters = s => s.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\s،.]/g, "").length;
+const thrice = s => s === data.ruku || s === data.sujud;
+// How long a line takes to say: the Imam's own recitation where it was measured, otherwise by its length
+const say = s => data.seconds[s] ? data.seconds[s] + .4 : Math.max(2, letters(s) * (thrice(s) ? 3 : 1) / 9 + 1);
 function steps(kind, rakahs, surahs) {
-  const s = [["raise", 2, data.takbir], ["stand", 5, data.thana]];
+  const s = [["raise", 2, data.takbir], ["stand", say(data.thana), data.thana]];
   for (let r = 1; r <= rakahs; r++) {
-    for (const v of data.fatiha) s.push(["stand", 3.5, v]);
-    if (kind !== "Fard" || r <= 2) for (const v of surahs ? data.quran[surahs[r - 1]] : ["…", "…", "…", "…"]) s.push(["stand", 4, v]);
-    if (kind.startsWith("Witr") && r === rakahs) s.push(["raise", 2, data.takbir], ["stand", 10, data.qunut]);
-    s.push(["ruku", 6, data.ruku], ["up", 4, data.rising.join(" ")], ["sujud", 6, data.sujud], ["sit", 3, data.between], ["sujud", 6, data.sujud]);
-    if (r === rakahs || r % 2 === 0) s.push(["sit", 9, data.tashahhud]);
+    for (const v of data.fatiha) s.push(["stand", say(v), v]);
+    if (kind !== "Fard" || r <= 2) for (const v of surahs ? data.quran[surahs[r - 1]] : ["…", "…", "…", "…"]) s.push(["stand", v === "…" ? 8 : say(v), v]);
+    if (kind.startsWith("Witr") && r === rakahs) s.push(["raise", 2, data.takbir], ["stand", say(data.qunut), data.qunut]);
+    s.push(["ruku", say(data.ruku), data.ruku], ["up", say(data.rising.join(" ")), data.rising.join(" ")], ["sujud", say(data.sujud), data.sujud], ["sit", say(data.between), data.between], ["sujud", say(data.sujud), data.sujud]);
+    if (r === rakahs || r % 2 === 0) s.push(["sit", say(data.tashahhud), data.tashahhud]);
   }
-  s.push(["sit", 9, data.salawat], ["sit", 5, data.closing], ["salamR", 3, data.salam], ["salamL", 3, data.salam]);
+  s.push(["sit", say(data.salawat), data.salawat], ["sit", say(data.closing), data.closing], ["salamR", 3, data.salam], ["salamL", 3, data.salam]);
   return s;
 }
 const total = s => s.reduce((sum, x) => sum + x[1], 0);
-const talk = (lines, secs, pose = "sit") => lines.map(l => [pose, secs, l]);
+const talk = (lines, pose = "sit", secs = 0) => lines.map(l => [pose, secs || say(l), l]);
 
 const lines = {};
 function timeline(prayer, form) { return lines[prayer + form] ||= build(prayer, form); }
@@ -37,23 +42,23 @@ function build(prayer, form) {
   const add = (type, label, s, extra = 0) => { const dur = total(s) + extra; out.push({ type, label, steps: s, start: t, dur }); t += dur; };
   const azan = WITH_AZAN.includes(prayer);
   if (azan) {
-    add("azan", "calls the adhan", talk(prayer === "fajr" ? data.fajrAzan : data.azan, 9, "call"));
-    add("rest", "Everyone makes the dua after the adhan", talk([data.answer], 10));
+    add("azan", "calls the adhan", talk(prayer === "fajr" ? data.fajrAzan : data.azan, "call", AZAN_SECONDS / (prayer === "fajr" ? data.fajrAzan : data.azan).length));
+    add("rest", "Everyone makes the dua after the adhan", talk([data.answer]));
   }
   for (const [kind, rakahs, surahs] of data.forms[form]) {
     const led = data.led.includes(kind);
     if (kind === "Fard") {
       if (form === "jumuah") {
-        add("khutbah", "gives the first khutbah", talk([data.praise, ...data.khutbah], 14, "stand"));
-        add("khutbahSit", "sits between the two khutbahs", talk([""], 8));
-        add("khutbah", "gives the second khutbah", talk([data.praise, data.salawat, ...data.khutbah2], 14, "stand"));
+        add("khutbah", "gives the first khutbah", talk([data.praise, ...data.khutbah], "stand"));
+        add("khutbahSit", "sits between the two khutbahs", talk([""], "sit", 8));
+        add("khutbah", "gives the second khutbah", talk([data.praise, data.salawat, ...data.khutbah2], "stand"));
       }
-      add("iqamah", "gives the iqamah", talk(data.iqamah, 3, "stand"));
+      add("iqamah", "gives the iqamah", talk(data.iqamah, "stand"));
     }
     if (led) add("led", `leads ${rakahs} rakah ${kind}`, steps(kind, rakahs, surahs), 2);
     else add("solo", `Individually: ${rakahs} rakah ${kind}`, steps(kind, rakahs, surahs), 12);
-    if (kind === "Fard") add("rest", "Adhkar after the prayer", talk(data.adhkar, 7));
-    if (kind === "Fard") data.familyDua.forEach(([about, lines]) => add("dua", about, [...talk(lines, 9, "dua"), ["dua", 3, data.ameen]]));
+    if (kind === "Fard") add("rest", "Adhkar after the prayer", talk(data.adhkar));
+    if (kind === "Fard") data.familyDua.forEach(([about, lines]) => add("dua", about, [...talk(lines, "dua"), ["dua", 2, data.ameen]]));
   }
   return { out, dur: t };
 }
@@ -95,8 +100,10 @@ function scene_at(t) {
     item = around(t).last; if (!item) return null;
     form = formFor(item.prayer, item.day); tl = timeline(item.prayer, form); elapsed = (t - item.at) / 1000;
   }
-  const seg = tl.out.find(s => elapsed >= s.start && elapsed < s.start + s.dur);
-  return seg ? { seg, t: elapsed - seg.start, item, form, caller: preview ? preview.caller : callerFor(item) } : null;
+  const seg = tl.out.find(s => elapsed >= s.start && elapsed < s.start + s.dur); if (!seg) return null;
+  const caller = preview ? preview.caller : callerFor(item), st = elapsed - seg.start;
+  // The words of the adhan keep up with that muezzin's recording
+  return { seg, t: seg.type === "azan" ? Math.min(seg.dur - .1, st * seg.dur / adhanOf(caller, item.prayer)[1]) : st, st, item, form, caller };
 }
 function stepAt(s, t) {
   if (t < 0) return ["stand", 0, ""];
@@ -122,18 +129,101 @@ function reciting(t, person) {
   const spent = (inDua ? passed.at(-1) : s) - g.begins - (passed.length - inDua) * data.duaSeconds;
   const share = Math.floor(g.room * (470 + 5 * person) / 6000);
   const before = !progress ? 0 : progress.before[person] + (progress.after === g.key ? 0 : progress.now[person]);
-  const count = before + share * spent / g.room, dua = inDua ? stepAt(ownDua, s - passed.at(-1)) : null;
+  const count = before + share * spent / g.room, dua = inDua ? stepAt(ownDua, Math.min(s - passed.at(-1), total(ownDua) - .01)) : null;
   const nextDua = g.duas.find(d => d > s), r = { mode: "read", nextDua: nextDua && g.at + nextDua * 1000 };
   if (quran) {
     const at = Math.floor(count) % quran.steps.length; let i = at; while (quran.steps[i] < 0) i--;
     const [surah, n] = quran.places[quran.steps[i]];
-    Object.assign(r, { name: quran.names[surah], verse: n + 1, text: quran.verses[surah][n], done: Math.floor(count / quran.steps.length) });
+    Object.assign(r, { at: i, name: quran.names[surah], verse: n + 1, text: quran.verses[surah][n], done: Math.floor(count / quran.steps.length) });
     if (at > i) {                                      // in sajdah tilawah, with the same duas
-      const x = dua || stepAt(ownDua, (count % 1 + at - i - 1) / data.sajdahSteps * data.duaSeconds);
+      const x = dua || stepAt(ownDua, (count % 1 + at - i - 1) / data.sajdahSteps * (total(ownDua) - .01));
       return Object.assign(r, { mode: "sujud", text: x[2], about: x[3] });
     }
   }
   return dua ? Object.assign(r, { mode: "dua", text: dua[2], about: dua[3] }) : r;
+}
+
+// ---------- The voices ----------
+const EVERYAYAH = "https://everyayah.com/data/", ALADHAN = "https://cdn.aladhan.com/audio/adhans/";
+const RECITERS = [["Abdurrahmaan_As-Sudais_192kbps", "Abdurrahman As-Sudais"], ["Alafasy_128kbps", "Mishary Alafasy"], ["MaherAlMuaiqly128kbps", "Maher Al-Muaiqly"], ["Husary_128kbps", "Mahmoud Al-Husary"], ["Minshawy_Murattal_128kbps", "Mohamed Al-Minshawi"], ["Abdul_Basit_Murattal_192kbps", "Abdul Basit"], ["Saood_ash-Shuraym_128kbps", "Saud Ash-Shuraim"], ["Abu_Bakr_Ash-Shaatree_128kbps", "Abu Bakr Ash-Shaatree"], ["Hudhaify_128kbps", "Ali Al-Hudhaify"], ["Yasser_Ad-Dussary_128kbps", "Yasser Ad-Dussary"], ["Hani_Rifai_192kbps", "Hani Ar-Rifai"], ["Nasser_Alqatami_128kbps", "Nasser Al-Qatami"]];
+const ADHANS = [[ALADHAN + "a11-mansour-al-zahrani.mp3", 131.5, "Mansour Al-Zahrani"], [ALADHAN + "a1.mp3", 213.6, "Ahmad Al-Nafees"], [ALADHAN + "a9.mp3", 257, "Mishary Alafasy"], [ALADHAN + "a2.mp3", 237.8, "Hafiz Mustafa Ozcan"], [ALADHAN + "a4.mp3", 215.2, "Mishary Alafasy"], [ALADHAN + "a7.mp3", 242.5, "Mishary Alafasy"]];
+const FAJR_ADHAN = ["https://raw.githubusercontent.com/AalianKhan/adhans/master/adhan_fajr.mp3", 242.6, "Fajr adhan recording"];
+const adhanOf = (caller, prayer) => prayer === "fajr" ? FAJR_ADHAN : ADHANS[caller % ADHANS.length];
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+const player = new Audio(), ahead = new Audio(); player.preload = ahead.preload = "auto";
+let listening = null, clip = null, turn = 0, busy = false, lastId = "", cursor = null, handled = 0, queue = [], placeOf = null;
+const verseFile = (person, [surah, n]) => `${EVERYAYAH}${RECITERS[person][0]}/${String(surah + 1).padStart(3, "0")}${String(n + 1).padStart(3, "0")}.mp3`;
+const arabicVoice = () => window.speechSynthesis?.getVoices().find(v => /^ar/i.test(v.lang));
+
+function interrupt() { turn++; busy = false; clip = null; lastId = ""; cursor = null; queue = []; player.onended = player.onerror = null; player.pause(); window.speechSynthesis?.cancel(); }
+function listen(person) {
+  interrupt();
+  if (person === null || person === listening) { listening = null; return; }
+  chosen = listening = person;
+  pump();                                              // inside the tap, or phones refuse to play
+  if (clip?.src) window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+  else { player.src = SILENCE; player.play().catch(() => {}); }
+}
+function play(person, item) {
+  const mine = ++turn, done = () => { if (mine === turn) { busy = false; pump(); } };
+  busy = true; clip = item;
+  const place = item.place || (!item.src && placeOf?.get(item.text));
+  if (place) { item.src = verseFile(person, place); item.voice = RECITERS[person][1]; }
+  if (item.src) {
+    player.onended = done; player.onerror = () => setTimeout(done, 1500); player.src = item.src;
+    if (item.from > 3) player.onloadedmetadata = () => { if (mine === turn && item.from < player.duration) player.currentTime = item.from; }; else player.onloadedmetadata = null;
+    player.play().catch(error => { if (mine === turn && error.name === "NotAllowedError") listen(null); });
+    return;
+  }
+  const voice = arabicVoice(), text = thrice(item.text) ? Array(3).fill(item.text).join("، ") : item.text;
+  if (!voice || !text) { item.voice = "no Arabic voice on this device"; setTimeout(done, text ? say(item.text) * 1000 : 500); return; }
+  const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; item.voice = "your device's Arabic voice";
+  u.pitch = .62 + (person * 5 % 12) * .05; u.rate = .82 + (person * 7 % 12) * .018;   // so each man sounds different
+  u.onend = u.onerror = done; setTimeout(done, say(item.text) * 2500 + 4000);          // some browsers forget to say when they finish
+  speechSynthesis.speak(u);
+}
+function pump() {
+  if (listening === null || busy || !data) return;
+  const t = now(), i = listening, s = scene_at(t);
+  if (s) {
+    cursor = null; queue = [];
+    if (s.seg.type === "azan") {
+      const id = "azan" + s.item.day + s.item.prayer; if (id === lastId) return;
+      const [src, , voice] = adhanOf(s.caller, s.item.prayer); lastId = id; return play(s.caller, { src, voice, from: s.st });
+    }
+    // In congregation everyone hears the one who leads; otherwise each man has his own voice
+    const speaker = ["led", "khutbah", "khutbahSit", "dua"].includes(s.seg.type) ? 0 : s.seg.type === "iqamah" ? s.caller : i;
+    const at = s.t - (s.seg.type === "solo" ? (i * 5 % 12) * .95 : 0); let n = 0, left = at;
+    while (n < s.seg.steps.length && left >= s.seg.steps[n][1]) left -= s.seg.steps[n++][1];
+    const id = `${s.seg.start}:${n}`; if (at < 0 || !s.seg.steps[n] || id === lastId) return;
+    lastId = id; const text = s.seg.steps[n][2]; if (text && text !== "…") play(speaker, { text });
+    return;
+  }
+  const r = reciting(t, i); if (!r || !quran) return;
+  const g = gapAt(t), passed = g.duas.filter(d => d <= (t - g.at) / 1000).length;
+  const makeDua = (mode, from = 0) => ownDua.slice(from).map(([, , text, about]) => ({ text, about, mode }));
+  if (cursor === null) {                               // start with what he is on right now
+    cursor = r.at; handled = passed; queue = [];
+    if (r.mode === "dua") queue = makeDua("dua", ownDua.findIndex(x => x[2] === r.text && x[3] === r.about));
+  }
+  if (!queue.length && passed > handled) { handled = passed; queue = makeDua("dua"); }   // the verse is finished, so now the dua
+  if (!queue.length) {
+    cursor %= quran.steps.length; const step = quran.steps[cursor];
+    if (step < 0) { const say3 = text => ({ text, mode: "sujud", about: "tasbih" }); queue = [say3(data.takbir), say3(data.sujud), ...makeDua("sujud"), say3(data.takbir)]; cursor += data.sajdahSteps; }
+    else {
+      const place = quran.places[step];
+      if (!place[1] && place[0] && place[0] !== 8) queue.push({ place: [0, 0], shows: place, mode: "read" });
+      queue.push({ place, shows: place, mode: "read" }); cursor++;
+      const next = quran.steps[cursor % quran.steps.length]; if (next >= 0) ahead.src = verseFile(i, quran.places[next]);
+    }
+  }
+  play(i, queue.shift());
+}
+// What a man is doing between prayers. The one being listened to follows his own voice.
+function doing(t, person) {
+  const r = reciting(t, person); if (!r || person !== listening || !clip?.mode || !quran) return r;
+  const seen = clip.shows && { name: quran.names[clip.shows[0]], verse: clip.shows[1] + 1, text: quran.verses[clip.place[0]][clip.place[1]] };
+  return { ...r, mode: clip.mode, text: clip.text, about: clip.about, ...seen };
 }
 
 // ---------- The men ----------
@@ -289,8 +379,9 @@ function stage() {
   canvas.addEventListener("pointerdown", e => { tap = [e.clientX, e.clientY]; });
   canvas.addEventListener("pointerup", e => {
     if (!tap || Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) > 8) return;
-    const box = canvas.getBoundingClientRect(); let best = 60;
-    men.forEach((m, i) => { const v = m.at().project(camera), gap = Math.hypot((v.x + 1) / 2 * box.width - e.clientX + box.left, (1 - v.y) / 2 * box.height - e.clientY + box.top); if (gap < best) { best = gap; chosen = i; } });
+    const box = canvas.getBoundingClientRect(); let best = 60, hit = -1;
+    men.forEach((m, i) => { const v = m.at().project(camera), gap = Math.hypot((v.x + 1) / 2 * box.width - e.clientX + box.left, (1 - v.y) / 2 * box.height - e.clientY + box.top); if (gap < best) { best = gap; hit = i; } });
+    if (hit >= 0) { listen(hit); words(now()); }
   });
   canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.min(1.5, Math.max(.45, zoom * Math.exp(e.deltaY * .001))); }, { passive: false });
   let lastSky = "";
@@ -309,7 +400,7 @@ function stage() {
     }
     const s = scene_at(t), k = 1 - Math.exp(-dt * 5);
     men.forEach((update, i) => {
-      const r = s ? null : reciting(t, i);
+      const r = s ? null : doing(t, i);
       let pose = r ? r.mode : "sit", place = [SPOTS[i][0], SPOTS[i][1], 0], facing = 0;
       if (s) {
         const { seg, t: st } = s;
@@ -345,17 +436,19 @@ function words(t) {
     state = imam ? `${data.imam} ${seg.label}` : ["azan", "iqamah"].includes(seg.type) ? `${who(s.caller)} ${seg.label}` : seg.type === "dua" ? `${data.imam} makes dua: ${seg.label}` : seg.label;
     if (seg.type !== "solo") arabic = stepAt(seg.steps, s.t)[2];
   } else {
-    const r = reciting(t, chosen), name = who(chosen);
+    const r = doing(t, chosen), name = who(chosen);
     if (!r) state = "Everyone has finished praying";
     else if (r.mode === "dua") state = `Everyone makes dua: ${r.about}`;
     else if (r.mode === "sujud") state = `${name} in sajdah tilawah, making dua: ${r.about}`;
     else state = r.name ? `${name} recites ${r.name}, verse ${r.verse}` : "Everyone recites Quran individually";
-    if (r) { arabic = r.text || ""; hint = `Tap anyone to follow him. ${r.nextDua ? `Next dua at ${clock(r.nextDua)}` : "They recite until the adhan"}${r.done ? `. Quran completed ${r.done === 1 ? "once" : r.done + " times"}` : ""}`; }
+    if (r) { arabic = r.text || ""; hint = `${r.nextDua ? `Next dua at ${clock(r.nextDua)}` : "They recite until the adhan"}${r.done ? `. Quran completed ${r.done === 1 ? "once" : r.done + " times"}` : ""}`; }
   }
   if ($("state").textContent !== state) $("state").textContent = state;
   if ($("arabic").textContent !== arabic) $("arabic").textContent = arabic;
   $("arabic").className = arabic.length > 90 ? "long" : "";
-  $("hint").textContent = hint; $("mode").hidden = !preview;
+  if (!hint) hint = s && s.seg.type === "solo" && listening !== null ? `Listening to ${who(listening)}` : "Tap anyone to hear him";
+  $("hint").textContent = hint + (listening !== null && clip?.voice ? `. Voice: ${clip.voice}` : "");
+  const sound = listening === null ? `Listen to ${who(chosen)}` : "Stop sound"; if ($("sound").textContent !== sound) $("sound").textContent = sound; $("mode").hidden = !preview;
   const today = key(t), mark = today + (last ? last.prayer + last.day : "");
   if (mark !== shownDay && times[today]) {
     shownDay = mark;
@@ -380,20 +473,25 @@ async function readLog() {
 
 function show(view) {
   for (const b of document.querySelectorAll("#views button")) b.setAttribute("aria-pressed", b.dataset.view === view);
-  if (view === "live") { preview = null; return; }
+  interrupt();
+  if (view === "live") { preview = null; return pump(); }
   const [prayer, form, type] = { adhan: ["dhuhr", "dhuhr", "azan"], sunnah: ["dhuhr", "dhuhr", "solo"], salah: ["dhuhr", "dhuhr", "led"], khutbah: ["dhuhr", "jumuah", "khutbah"], dua: ["dhuhr", "dhuhr", "dua"] }[view];
   preview = { prayer, form, since: now(), caller: calls % 12, offset: timeline(prayer, form).out.find(s => s.type === type).start };
+  pump();
 }
 
 async function start() {
   const [d, csv] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("times.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'")]);
-  data = d; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", 6, x, about]), ["dua", 2, d.ameen, about]]);
+  data = d; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", say(x), x, about]), ["dua", 2, d.ameen, about]]);
   const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
   for (const r of rows) times[r[0]] = Object.fromEntries(head.map((h, i) => [h, r[i]]));
+  $("sound").addEventListener("click", () => { listen(listening === null ? chosen : null); words(now()); });
+  setInterval(pump, 150); window.speechSynthesis?.getVoices();
   $("views").addEventListener("click", e => e.target.dataset.view && show(e.target.dataset.view));
   fetch("quran.json").then(r => r.json()).then(q => { 
     const places = [], steps = [], sajdahs = new Set(data.sajdahs.map(String));
     q.verses.forEach((verses, surah) => verses.forEach((_, n) => { steps.push(places.length); places.push([surah, n]); if (sajdahs.has(`${surah + 1},${n + 1}`)) for (let i = 0; i < data.sajdahSteps; i++) steps.push(-1); }));
+    placeOf = new Map(); places.forEach(p => { const text = q.verses[p[0]][p[1]]; if (!placeOf.has(text)) placeOf.set(text, p); });
     quran = { ...q, places, steps };
    });
   let draw = null;
@@ -402,7 +500,7 @@ async function start() {
     const v = query.get("view"); if (v) { show(v); preview.offset += +query.get("still"); }
     const t = now(); words(t); for (let i = 0; i < 2; i++) draw(t, 60); window.ready = true; return;
   }
-  window.mosque = { reciting, begins: () => Object.fromEntries(Object.keys(data.forms).map(f => [f, Math.ceil(timeline(ORDER.find(p => f.endsWith(p)) || "dhuhr", f).dur)])), dua: total(ownDua), quran: () => quran };
+  window.mosque = { audio: () => ({ listening, clip, queue: queue.length, cursor, busy, playing: !player.paused, time: player.currentTime }), reciting, begins: () => Object.fromEntries(Object.keys(data.forms).map(f => [f, Math.ceil(timeline(ORDER.find(p => f.endsWith(p)) || "dhuhr", f).dur)])), dua: total(ownDua), quran: () => quran };
   show("live"); await Promise.race([readLog(), new Promise(r => setTimeout(r, 2500))]); setInterval(readLog, 5 * 60e3);
   let before = performance.now(), spoke = 0;
   const loop = ts => { const dt = Math.min(.1, (ts - before) / 1000); before = ts; const t = now(); if (draw) draw(t, Math.max(dt, 0)); if (ts - spoke > 200) { spoke = ts; words(t); } requestAnimationFrame(loop); };
