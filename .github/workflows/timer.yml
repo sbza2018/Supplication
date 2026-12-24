@@ -1,0 +1,36 @@
+name: Timer
+
+# A second clock, for when GitHub's schedule does not fire. The environment "every-15-minutes" has a
+# 15 minute wait timer, which holds this job without using a machine. Then it starts the prayer
+# watch and the next timer. Without that wait timer it stops at once instead of looping.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: every-15-minutes
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start the prayer watch and the next timer
+        run: |
+          began=$(date -d "$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)" +%s)
+          waited=$(( $(date +%s) - began ))
+          echo "Waited $waited seconds"
+          for i in 1 2 3; do gh workflow run prayer.yml --ref main && break; sleep 10; done
+          if [ "$waited" -lt 600 ]; then
+            echo "The 15 minute wait timer is not set on the environment, so the timer stops here."
+            exit 0
+          fi
+          for i in 1 2 3 4 5; do gh workflow run timer.yml --ref main && exit 0; sleep 20; done
+          exit 1
