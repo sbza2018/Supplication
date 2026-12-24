@@ -209,7 +209,13 @@ function play(person, item) {
   if (place) { item.src = verseFile(person, place); item.voice = RECITERS[person][1]; }
   const recorded = !item.src && data.voice[item.text]; if (recorded) { item.src = "voice/" + recorded[0]; item.voice = "recorded Arabic voice"; }
   if (item.src) {
-    player.onended = done; player.onerror = () => setTimeout(done, 1500); player.src = item.src;
+    player.onended = done;
+    player.onerror = () => {                             // if the main site fails, the same verse from a second one
+      const n = place && quran ? quran.places.findIndex(p => p[0] === place[0] && p[1] === place[1]) + 1 : 0;
+      if (mine !== turn || !n || item.backup) return setTimeout(done, 1500);
+      item.backup = true; item.voice = "Mishary Alafasy"; item.src = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${n}.mp3`; player.src = item.src; player.play().catch(() => {});
+    };
+    player.src = item.src;
     player.preservesPitch = player.mozPreservesPitch = player.webkitPreservesPitch = !recorded; player.defaultPlaybackRate = player.playbackRate = recorded ? TONE[person] : 1;
     if (item.from > 3) player.onloadedmetadata = () => { if (mine === turn && item.from < player.duration) player.currentTime = item.from; }; else player.onloadedmetadata = null;
     player.play().catch(error => { if (mine === turn && error.name === "NotAllowedError") listen(null); });
