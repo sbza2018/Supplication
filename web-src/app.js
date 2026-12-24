@@ -1,6 +1,7 @@
 // The 3D view of Sheikh Imam and the 11 Abdallahs. Built into web/app.js with esbuild.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { CalculationMethod, Coordinates, PrayerTimes, SunnahTimes } from "adhan";
 import { makePeople } from "./people.js";
 import { makeMosque, MINBAR } from "./mosque.js";
 
@@ -15,7 +16,24 @@ const realNow = () => Date.now() + 4 * 3600e3;
 const shift = query.get("at") ? Date.parse(query.get("at") + "Z") - realNow() : 0;
 const now = () => realNow() + shift;
 
-let data, times = {}, log = {}, calls = 0, preview = null, quran = null, progress = null, chosen = 0;
+let data, log = {}, calls = 0, preview = null, quran = null, progress = null, chosen = 0;
+
+// ---------- The timetable ----------
+// Dubai times calculated for any date, exactly as prayer_times.py does, so they never run out
+const DUBAI = new Coordinates(25.2048, 55.2708), METHOD = CalculationMethod.Dubai();
+let published = {}, ramadans = [];
+function workOut(day) {
+  const [y, m, d] = day.split("-").map(Number), at = v => new Date(+v + 4 * 3600e3).toISOString().slice(11, 16);
+  const today = new PrayerTimes(DUBAI, new Date(y, m - 1, d), METHOD), before = new PrayerTimes(DUBAI, new Date(y, m - 1, d - 1), METHOD);
+  const row = { tahajjud: at(new SunnahTimes(before).lastThirdOfTheNight) };
+  for (const p of ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"]) row[p] = published[day]?.[p] || at(today[p]);
+  const midnight = Date.parse(day + "T00:00Z"), month = ramadans.findLast(r => r.start <= midnight), n = month ? (midnight - month.start) / DAY + 1 : 0;
+  row.ishraq = new Date(Date.parse(`${day}T${row.sunrise}Z`) + 20 * 60e3).toISOString().slice(11, 16);
+  row.ramadan = String(month && n <= month.days ? n : 0);
+  return row;
+}
+const times = new Proxy({}, { get: (known, day) => known[day] ??= workOut(day) });
+const csvRows = text => { const [head, ...rows] = text.trim().split("\n").map(l => l.split(",")); return rows.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))); };
 
 // ---------- What happens at each moment ----------
 const AZAN_SECONDS = 260, KHUTBAH_SECONDS = 420;
@@ -372,8 +390,7 @@ function words(t) {
 }
 async function readLog() {
   const found = {}; let count = 0, latest = null;
-  const end = new Date(now()); const months = [];
-  for (let y = 2026, m = 12; y < end.getUTCFullYear() || (y === end.getUTCFullYear() && m <= end.getUTCMonth() + 1); m === 12 ? (y++, m = 1) : m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
+  const end = new Date(now()), month = back => new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - back, 1)).toISOString().slice(0, 7), months = [month(1), month(0)];
   try {
     const files = await Promise.all(months.map(async m => { const r = await fetch(LOG + m + ".csv"); if (r.status === 404) return ""; if (!r.ok) throw Error(r.status); return r.text(); }));
     for (const line of files.join("\n").split("\n")) {
@@ -381,7 +398,7 @@ async function readLog() {
       found[date + prayer] = latest = { date, prayer, due, began, prayed, azan }; if (WITH_AZAN.includes(prayer)) count++;
     }
     log = found; calls = count;
-    const place = await fetch(LOG + "quran.json"); if (place.ok) progress = await place.json();
+    const place = await fetch(LOG + "quran.json"); if (place.ok) { progress = await place.json(); if (progress.azans) calls = progress.azans; }
     $("record").textContent = latest ? `Last recorded on GitHub: ${title(latest.prayer)}, due ${latest.due.slice(0, 5)}, began ${latest.began.slice(0, 5)}, ${latest.prayed} prayed` : "Nothing recorded on GitHub yet";
   } catch { $("record").textContent = "The GitHub record could not be loaded"; }
 }
@@ -396,10 +413,9 @@ function show(view) {
 }
 
 async function start() {
-  const [d, voice, people, csv] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("voice.json").then(r => r.json()), fetch("people.json").then(r => r.json()), fetch("times.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'"), document.fonts.load("20px Amiri", "الله")]);
+  const [d, voice, people, official, months] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("voice.json").then(r => r.json()), fetch("people.json").then(r => r.json()), fetch("published.csv").then(r => r.text()), fetch("ramadan.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'"), document.fonts.load("20px Amiri", "الله")]);
   data = d; data.voice = voice; data.people = people; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", say(x), x, about]), ["dua", 2, d.ameen, about]]);
-  const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
-  for (const r of rows) times[r[0]] = Object.fromEntries(head.map((h, i) => [h, r[i]]));
+  published = Object.fromEntries(csvRows(official).map(r => [r.date, r])); ramadans = csvRows(months).map(r => ({ start: Date.parse(r.start + "T00:00Z"), days: +r.days }));
   $("sound").addEventListener("click", () => { listen(listening === null ? chosen : null); words(now()); });
   setInterval(pump, 150);
   $("views").addEventListener("click", e => e.target.dataset.view && show(e.target.dataset.view));
@@ -415,7 +431,7 @@ async function start() {
     const v = query.get("view"); if (v) { show(v); preview.offset += +query.get("still"); }
     const t = now(); words(t); for (let i = 0; i < 2; i++) draw(t, 60); window.ready = true; return;
   }
-  window.mosque = { info: () => window.gl?.info.render, audio: () => ({ listening, clip, queue: queue.length, cursor, busy, playing: !player.paused, time: player.currentTime }), reciting, begins: () => Object.fromEntries(Object.keys(data.forms).map(f => [f, Math.ceil(timeline(ORDER.find(p => f.endsWith(p)) || "dhuhr", f, f === "ramadan isha" ? "2027-02-12" : "2027-01-01").dur)])), dua: total(ownDua), quran: () => quran };
+  window.mosque = { times, info: () => window.gl?.info.render, audio: () => ({ listening, clip, queue: queue.length, cursor, busy, playing: !player.paused, time: player.currentTime }), reciting, begins: () => Object.fromEntries(Object.keys(data.forms).map(f => [f, Math.ceil(timeline(ORDER.find(p => f.endsWith(p)) || "dhuhr", f, f === "ramadan isha" ? "2027-02-12" : "2027-01-01").dur)])), dua: total(ownDua), quran: () => quran };
   show("live"); await Promise.race([readLog(), new Promise(r => setTimeout(r, 2500))]); setInterval(readLog, 5 * 60e3);
   let before = performance.now(), spoke = 0;
   const loop = ts => { const dt = Math.min(.1, (ts - before) / 1000); before = ts; const t = now(); if (draw) draw(t, Math.max(dt, 0)); if (ts - spoke > 200) { spoke = ts; words(t); } requestAnimationFrame(loop); };

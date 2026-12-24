@@ -28,6 +28,7 @@ from pathlib import Path
 import dua
 import family_dua
 import manager
+from prayer_times import Timetable
 
 ROOT = Path(__file__).resolve().parent
 DUBAI = timezone(timedelta(hours=4))   # Dubai has no daylight saving
@@ -349,17 +350,14 @@ def pray_alone(form):
 
 
 def load_times():
-    with open(ROOT / "times.csv", encoding="utf-8") as file:
-        return {row["date"]: row for row in csv.DictReader(file)}
+    """The timetable. It is calculated, so it has every date and never runs out."""
+    return Timetable()
 
 
 def windows(times, day):
     """(prayer, start, end) for one date. A prayer can be made up until its end."""
     def at(date, name):
-        row = times.get(date.isoformat())
-        if row is None:
-            raise SystemExit(f"times.csv has no times for {date}. It needs extending.")
-        return datetime.fromisoformat(f"{date} {row[name]}").replace(tzinfo=DUBAI)
+        return datetime.fromisoformat(f"{date} {times[date.isoformat()][name]}").replace(tzinfo=DUBAI)
 
     return [
         ("tahajjud", at(day, "tahajjud"), at(day, "fajr")),
@@ -375,8 +373,6 @@ def windows(times, day):
 def choose(now, times, done):
     """The prayer to pray now or wait for, as (prayer, start), or None."""
     days = [now.date() + timedelta(days=offset) for offset in (-1, 0, 1)]
-    if days[0].isoformat() not in times:
-        days = days[1:]
     # The day after tomorrow is only needed for the end of tomorrow's isha, which is never in reach.
     for day in days[:-1]:
         for prayer, start, end in windows(times, day):
@@ -411,13 +407,17 @@ def is_logged(start, prayer):
         return any(row["date"] == str(start.date()) and row["prayer"] == prayer for row in csv.DictReader(file))
 
 
-def azan_turn():
-    """Whose turn it is: 0 is Sheikh Imam, 1 to 11 are the agents. Counted from the log."""
+def azans_called():
     called = 0
     for path in (ROOT / "prayer-log").glob("*.csv"):
         with open(path, encoding="utf-8") as file:
             called += sum(row["prayer"] in WITH_AZAN for row in csv.DictReader(file))
-    return called % (dua.AGENTS + 1)
+    return called
+
+
+def azan_turn():
+    """Whose turn it is: 0 is Sheikh Imam, 1 to 11 are the agents. Counted from the log."""
+    return azans_called() % (dua.AGENTS + 1)
 
 
 def write_log(start, prayer, began, prayed, caller):
@@ -537,7 +537,7 @@ def run():
     write_log(start, prayer, began, prayed, caller)
     # Someone who did not finish keeps his old place and continues from there next time.
     shares = [0 if person in covered else sum(block) for person, block in enumerate(blocks)]
-    QURAN_FILE.write_text(json.dumps({"after": f"{start.date()}{prayer}", "before": recited, "now": shares}) + "\n")
+    QURAN_FILE.write_text(json.dumps({"after": f"{start.date()}{prayer}", "before": recited, "now": shares, "azans": azans_called()}) + "\n")
     groups = groupby(parts_of(form), key=lambda part: part[0])
     parts = ", ".join(f"{sum(part[1] for part in group)} {kind}" for kind, group in groups)
     report = f"{name} {timing}: {prayed} of {dua.AGENTS + 1} prayed, {expected} rakahs each ({parts})"

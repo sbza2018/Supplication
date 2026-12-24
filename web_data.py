@@ -1,4 +1,4 @@
-"""Writes the data the 3D page needs into web/. Run it after changing prayer.py or times.csv."""
+"""Writes the data the 3D page needs into web/. Run it after changing prayer.py, published.csv or ramadan.csv."""
 import json
 import shutil
 
@@ -32,4 +32,5 @@ data = {
 names = json.loads((p.ROOT / "web-src" / "surahs.json").read_text(encoding="utf-8"))
 (p.ROOT / "web" / "quran.json").write_text(
     json.dumps({"names": names, "verses": list(p.QURAN.values())}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-shutil.copy(p.ROOT / "times.csv", p.ROOT / "web" / "times.csv")
+for name in ("published.csv", "ramadan.csv"):
+    shutil.copy(p.ROOT / name, p.ROOT / "web" / name)

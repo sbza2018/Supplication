@@ -5,7 +5,7 @@ Sheikh Imam and the 11 Abdallahs: five daily prayers, Jumu'ah, Tahajjud, Ishraq,
 - `prayer.py` runs the prayers from GitHub Actions and writes `prayer-log/`
 - `family_dua.py` holds the names and the dua made after every fard
 - `web/` is the 3D view (source in `web-src/app.js`, data written by `web_data.py`)
-- `times.csv` holds the Dubai times to the end of 2036
+- `prayer_times.py` calculates the Dubai times for any date. Official times can be added to `published.csv`, and Ramadan dates corrected in `ramadan.csv`
 
 [Deploy the 3D view to Render](https://render.com/deploy?repo=https://github.com/sbza2018/Supplication)
 
