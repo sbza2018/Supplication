@@ -19,6 +19,8 @@ data = {
     "tashahhud": p.TASHAHHUD, "salawat": p.SALAWAT, "closing": p.CLOSING_DUA, "salam": p.SALAM, "qunut": p.QUNUT,
     "praise": p.PRAISE, "khutbah": [p.verse(3, 102), p.verse(33, 70), p.verse(33, 71)], "khutbah2": [p.verse(16, 90), p.CLOSING_DUA],
     "familyDua": family_dua.DUAS, "ameen": p.AMEEN,
+    "begins": p.QURAN_BEGINS, "duaSeconds": p.DUA_SECONDS, "sajdahSteps": p.SAJDAH_STEPS,
+    "sajdahs": sorted([int(surah), number] for surah, number in p.PROSTRATIONS),
     "adhkar": list(dict.fromkeys(p.ADHKAR)), "answer": p.AFTER_AZAN,
 }
 (p.ROOT / "web" / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

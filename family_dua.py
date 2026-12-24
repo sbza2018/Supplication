@@ -1,4 +1,5 @@
-"""The dua Sheikh Imam makes after the adhkar of every fard. Everyone answers Ameen."""
+"""The family dua. Sheikh Imam makes it aloud after the adhkar of every fard and everyone answers
+Ameen. Between prayers each one also makes it himself every 15 minutes and in sajdah tilawah."""
 
 # ---------------- NAMES (change the spelling here if needed) ----------------
 NAME = "مُحَمَّد ظَاهِر حُسَيْن"          # Mohammed Zaher Hussain
@@ -57,3 +58,8 @@ def lines():
     """Everything the Imam says, with an Ameen after each dua."""
     praise = {"الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ", "وَالْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ", SALAWAT}
     return [line for _, dua in DUAS for text in dua for line in ([text] if text in praise else [text, AMEEN])]
+
+
+def own():
+    """The same duas as one person makes them for himself, as (what it asks for, line)."""
+    return [(about, text) for about, dua in DUAS for text in [*dua, AMEEN]]

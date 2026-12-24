@@ -30,7 +30,9 @@ function steps(kind, rakahs, surahs) {
 const total = s => s.reduce((sum, x) => sum + x[1], 0);
 const talk = (lines, secs, pose = "sit") => lines.map(l => [pose, secs, l]);
 
-function timeline(prayer, form) {
+const lines = {};
+function timeline(prayer, form) { return lines[prayer + form] ||= build(prayer, form); }
+function build(prayer, form) {
   const out = []; let t = 0;
   const add = (type, label, s, extra = 0) => { const dur = total(s) + extra; out.push({ type, label, steps: s, start: t, dur }); t += dur; };
   const azan = WITH_AZAN.includes(prayer);
@@ -102,19 +104,36 @@ function stepAt(s, t) {
   return ["sit", 0, ""];
 }
 
-// Between prayers each one recites Quran from his own place, at the pace that fills the time.
-function reciting(t, person) {
-  if (preview) return null;
+// Between prayers each one recites Quran from his own place. On every quarter of an hour they finish the
+// verse and make the family dua. This is the same sum as quran_blocks() in prayer.py.
+const QUARTER = 900;
+let ownDua, gap = {};
+function gapAt(t) {
   const { last, next } = around(t); if (!last || !next) return null;
-  const dur = timeline(last.prayer, formFor(last.prayer, last.day)).dur, spent = (t - last.at) / 1000 - dur, room = (next.at - last.at) / 1000 - dur;
-  if (spent < 0) return null;
-  const pace = (4.7 + .05 * person) / 60, saved = progress && { before: progress.before[person], now: progress.now[person] };
-  const here = saved && progress.after === last.day + last.prayer;
-  const count = here ? saved.before + saved.now * spent / room : (saved ? saved.before + saved.now : 0) + spent * pace;
-  if (!quran) return { person };
-  let at = Math.floor(count) % quran.total, surah = 0;
-  while (at >= quran.verses[surah].length) at -= quran.verses[surah++].length;
-  return { person, name: quran.names[surah], verse: at + 1, text: quran.verses[surah][at], done: Math.floor(count / quran.total) };
+  if (gap.at === last.at) return gap;
+  const form = formFor(last.prayer, last.day), length = (next.at - last.at) / 1000, begins = data.begins[form], duas = [];
+  for (let s = (QUARTER - last.at / 1000 % QUARTER) % QUARTER; s < length; s += QUARTER) if (s > begins && s + data.duaSeconds <= length) duas.push(s);
+  return gap = { at: last.at, key: last.day + last.prayer, begins, duas, length, room: length - begins - duas.length * data.duaSeconds };
+}
+function reciting(t, person) {
+  const g = preview ? null : gapAt(t); if (!g) return null;
+  const s = (t - g.at) / 1000; if (s < g.begins || g.room <= 0) return null;
+  const passed = g.duas.filter(d => d <= s), inDua = passed.length > 0 && s < passed.at(-1) + data.duaSeconds;
+  const spent = (inDua ? passed.at(-1) : s) - g.begins - (passed.length - inDua) * data.duaSeconds;
+  const share = Math.floor(g.room * (470 + 5 * person) / 6000);
+  const before = !progress ? 0 : progress.before[person] + (progress.after === g.key ? 0 : progress.now[person]);
+  const count = before + share * spent / g.room, dua = inDua ? stepAt(ownDua, s - passed.at(-1)) : null;
+  const nextDua = g.duas.find(d => d > s), r = { mode: "read", nextDua: nextDua && g.at + nextDua * 1000 };
+  if (quran) {
+    const at = Math.floor(count) % quran.steps.length; let i = at; while (quran.steps[i] < 0) i--;
+    const [surah, n] = quran.places[quran.steps[i]];
+    Object.assign(r, { name: quran.names[surah], verse: n + 1, text: quran.verses[surah][n], done: Math.floor(count / quran.steps.length) });
+    if (at > i) {                                      // in sajdah tilawah, with the same duas
+      const x = dua || stepAt(ownDua, (count % 1 + at - i - 1) / data.sajdahSteps * data.duaSeconds);
+      return Object.assign(r, { mode: "sujud", text: x[2], about: x[3] });
+    }
+  }
+  return dua ? Object.assign(r, { mode: "dua", text: dua[2], about: dua[3] }) : r;
 }
 
 // ---------- The men ----------
@@ -282,7 +301,8 @@ function stage() {
     }
     const s = scene_at(t), k = 1 - Math.exp(-dt * 5);
     men.forEach((update, i) => {
-      let pose = s || preview ? "sit" : "read", place = [SPOTS[i][0], SPOTS[i][1], 0], facing = 0;
+      const r = s ? null : reciting(t, i);
+      let pose = r ? r.mode : "sit", place = [SPOTS[i][0], SPOTS[i][1], 0], facing = 0;
       if (s) {
         const { seg, t: st } = s;
         if (seg.type === "azan" && i === s.caller) pose = "call";
@@ -317,10 +337,12 @@ function words(t) {
     state = imam ? `${data.imam} ${seg.label}` : ["azan", "iqamah"].includes(seg.type) ? `${who(s.caller)} ${seg.label}` : seg.type === "dua" ? `${data.imam} makes dua: ${seg.label}` : seg.label;
     if (seg.type !== "solo") arabic = stepAt(seg.steps, s.t)[2];
   } else {
-    const r = reciting(t, chosen);
-    state = r && r.name ? `${who(chosen)} recites ${r.name}, verse ${r.verse}` : "Everyone recites Quran individually";
-    if (r && r.text) arabic = r.text;
-    if (r && r.name) hint = `Tap anyone to follow his Quran. ${r.done ? `He has completed it ${r.done === 1 ? "once" : r.done + " times"}` : "He is on his first completion"}`;
+    const r = reciting(t, chosen), name = who(chosen);
+    if (!r) state = "Everyone has finished praying";
+    else if (r.mode === "dua") state = `Everyone makes dua: ${r.about}`;
+    else if (r.mode === "sujud") state = `${name} in sajdah tilawah, making dua: ${r.about}`;
+    else state = r.name ? `${name} recites ${r.name}, verse ${r.verse}` : "Everyone recites Quran individually";
+    if (r) { arabic = r.text || ""; hint = `Tap anyone to follow him. ${r.nextDua ? `Next dua at ${clock(r.nextDua)}` : "They recite until the adhan"}${r.done ? `. Quran completed ${r.done === 1 ? "once" : r.done + " times"}` : ""}`; }
   }
   if ($("state").textContent !== state) $("state").textContent = state;
   if ($("arabic").textContent !== arabic) $("arabic").textContent = arabic;
@@ -357,16 +379,22 @@ function show(view) {
 
 async function start() {
   const [d, csv] = await Promise.all([fetch("data.json").then(r => r.json()), fetch("times.csv").then(r => r.text()), document.fonts.load("600 20px 'Reem Kufi'"), document.fonts.load("400 20px 'Reem Kufi'")]);
-  data = d; const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
+  data = d; ownDua = d.familyDua.flatMap(([about, texts]) => [...texts.map(x => ["dua", 6, x, about]), ["dua", 2, d.ameen, about]]);
+  const [head, ...rows] = csv.trim().split("\n").map(l => l.split(","));
   for (const r of rows) times[r[0]] = Object.fromEntries(head.map((h, i) => [h, r[i]]));
   $("views").addEventListener("click", e => e.target.dataset.view && show(e.target.dataset.view));
-  fetch("quran.json").then(r => r.json()).then(q => { quran = { ...q, total: q.verses.reduce((sum, v) => sum + v.length, 0) }; });
+  fetch("quran.json").then(r => r.json()).then(q => { 
+    const places = [], steps = [], sajdahs = new Set(data.sajdahs.map(String));
+    q.verses.forEach((verses, surah) => verses.forEach((_, n) => { steps.push(places.length); places.push([surah, n]); if (sajdahs.has(`${surah + 1},${n + 1}`)) for (let i = 0; i < data.sajdahSteps; i++) steps.push(-1); }));
+    quran = { ...q, places, steps };
+   });
   let draw = null;
   try { draw = stage(); } catch (error) { console.error(error); $("nogl").hidden = false; }
   if (query.has("still")) {                            // for checking one moment without the animation
     const v = query.get("view"); if (v) { show(v); preview.offset += +query.get("still"); }
     const t = now(); words(t); for (let i = 0; i < 2; i++) draw(t, 60); window.ready = true; return;
   }
+  window.mosque = { reciting, begins: () => Object.fromEntries(Object.keys(data.forms).map(f => [f, Math.ceil(timeline(ORDER.find(p => f.endsWith(p)) || "dhuhr", f).dur)])), dua: total(ownDua), quran: () => quran };
   show("live"); await Promise.race([readLog(), new Promise(r => setTimeout(r, 2500))]); setInterval(readLog, 5 * 60e3);
   let before = performance.now(), spoke = 0;
   const loop = ts => { const dt = Math.min(.1, (ts - before) / 1000); before = ts; const t = now(); if (draw) draw(t, Math.max(dt, 0)); if (ts - spoke > 200) { spoke = ts; words(t); } requestAnimationFrame(loop); };
